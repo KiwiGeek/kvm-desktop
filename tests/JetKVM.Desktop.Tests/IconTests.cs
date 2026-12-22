@@ -33,5 +33,6 @@ public class IconTests
         Assert.Equal("kvm", DeviceIcons.KindOf(null).Key);
         Assert.Equal("kvm", DeviceIcons.KindOf("no-such-icon").Key);
         Assert.Equal("ubuntu", DeviceIcons.KindOf("ubuntu").Key);
+        Assert.Equal("allinone", DeviceIcons.KindOf("mac").Key); // old key still works
     }
 }

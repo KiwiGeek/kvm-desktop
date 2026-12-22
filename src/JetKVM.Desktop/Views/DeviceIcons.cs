@@ -65,8 +65,9 @@ public static class DeviceIcons
         DeviceIconKind.ForSymbol("kvm", "KVM (default)", SymbolRegular.DesktopKeyboard24),
         DeviceIconKind.ForSymbol("desktop", "Desktop PC", SymbolRegular.Desktop24),
         DeviceIconKind.ForSymbol("tower", "Tower PC", SymbolRegular.DesktopTower24),
-        DeviceIconKind.ForSymbol("mac", "Mac (generic)", SymbolRegular.DesktopMac24),
+        DeviceIconKind.ForSymbol("allinone", "All-in-one", SymbolRegular.DesktopMac24),
         DeviceIconKind.ForSymbol("laptop", "Laptop", SymbolRegular.Laptop24),
+        DeviceIconKind.ForSymbol("tablet", "Tablet", SymbolRegular.Tablet24),
         DeviceIconKind.ForSymbol("server", "Server", SymbolRegular.Server24),
         DeviceIconKind.ForSymbol("nas", "NAS / storage", SymbolRegular.HardDrive24),
         DeviceIconKind.ForSymbol("database", "Database server", SymbolRegular.Database24),
@@ -96,7 +97,11 @@ public static class DeviceIcons
         new("slate", "Slate", C(0x5A6478), C(0x232934)),
     ];
 
-    public static DeviceIconKind KindOf(string? key) => Kinds.FirstOrDefault(k => k.Key == key) ?? Kinds[0];
+    public static DeviceIconKind KindOf(string? key)
+    {
+        if (key == "mac") key = "allinone"; // renamed from "Mac (generic)"
+        return Kinds.FirstOrDefault(k => k.Key == key) ?? Kinds[0];
+    }
 
     /// <summary>The tile's background for an icon and colour choice (null colour = Automatic).</summary>
     public static Brush TileBrush(DeviceIconKind kind, string? colorKey)
