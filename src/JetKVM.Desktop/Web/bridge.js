@@ -86,7 +86,8 @@
     html[data-jkvm-immersive] [data-jkvm-stage] > video {
       width: 100% !important; height: 100% !important; max-width: none !important;
       max-height: none !important; border-radius: 0 !important;
-    }`;
+    }
+    html[data-jkvm-nocursor] video { cursor: none !important; }`;
   function ensureStyle() {
     if (document.getElementById('jkvm-bridge-style') || !document.head) return;
     const s = document.createElement('style');
@@ -275,6 +276,12 @@
         case 'immersive':
           immersive = !!m.on;
           applyImmersive();
+          break;
+        case 'hideCursor':
+          // Hide this PC's pointer over the remote picture (the target draws its own).
+          ensureStyle();
+          if (m.on) document.documentElement.setAttribute('data-jkvm-nocursor', '');
+          else document.documentElement.removeAttribute('data-jkvm-nocursor');
           break;
         case 'videoRect':
           result = videoRect();

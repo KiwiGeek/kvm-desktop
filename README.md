@@ -10,6 +10,9 @@ working across firmware updates. The native shell adds what a browser tab can't 
 - **Device list.** Add JetKVMs by IP address or host name with their local password (encrypted
   per Windows user with DPAPI). Shows online/offline status, edit, remove, desktop shortcuts and
   "copy command line" / "copy jetkvm:// link".
+- **Machine icons.** Give each device an icon for the kind of machine behind it (desktop, Mac,
+  laptop, server, NAS, router, …) and a tile colour, or use any picture. The icon appears on the
+  device card, the session toolbar and the taskbar.
 - **Command line and links.** Connect straight to a device by name or IP, optionally in full screen.
   A `jetkvm://` URL protocol is registered per user automatically.
 - **Windows shortcuts go to the target.** Win, Win+<key>, Alt+Tab, Alt+Esc, Alt+Space, Alt+F4,
@@ -17,8 +20,11 @@ working across firmware updates. The native shell adds what a browser tab can't 
   on the target instead of acting on your PC. Toggle with the keyboard button in the toolbar.
 - **Real full screen.** Borderless, covers the taskbar, and the remote picture fills the monitor
   (letterboxed to its aspect ratio). Move the mouse to the top-centre edge for a control bar.
+  Optionally choose the display it uses, per device or with `--display`. If that display isn't
+  connected, full screen uses the display the window is on.
 - **Mouse.** Absolute positioning by default, so the cursor moves freely in and out of the remote
-  screen. Optional capture confines the cursor to the remote picture.
+  screen. Optional capture confines the cursor to the remote picture. You can also hide this PC's
+  pointer over the remote picture, leaving only the target's own cursor (per device, or toolbar).
 - **Clipboard and files.** These use the JetKVM's **OS Services** agent on the target:
   - Paste: sends your clipboard to the target's clipboard and presses paste. Without a shared
     clipboard it falls back to the JetKVM's keyboard-layout-aware "Paste text".
@@ -32,9 +38,15 @@ working across firmware updates. The native shell adds what a browser tab can't 
 ```text
 JetKVM.exe                                   Open the device list
 JetKVM.exe <name|ip>                         Connect to a device
-JetKVM.exe --connect <name|ip> [--fullscreen]
-JetKVM.exe jetkvm://<name|ip>[?fullscreen=1]
+JetKVM.exe --connect <name|ip> [--fullscreen] [--display <n|primary|name>]
+JetKVM.exe jetkvm://<name|ip>[?fullscreen=1&display=2]
 ```
+
+`--display` picks the display for full screen (and for the window, when a new session opens):
+its number as in Windows Settings → Display, `primary`, or the monitor's name, e.g.
+`--display "LG ULTRAGEAR"`. It overrides the device's saved choice. **Identify** in the device
+dialog shows each display's number on it. The numbers are Windows' own display numbers
+(`\\.\DISPLAYn`), which match Settings on most PCs.
 
 Names are matched case-insensitively. An IP that isn't saved yet asks for its password and
 offers to save it. If the app is already running, new launches and links open in the running
@@ -98,6 +110,8 @@ dotnet test                  # unit tests
 ### Debugging
 
 Set `JETKVM_DEVTOOLS_PORT=9222` before starting the app to expose the Chrome DevTools protocol
-(this uses a separate WebView2 profile and skips the single-instance handoff). Logs are written to
+(this uses a separate WebView2 profile, skips the single-instance handoff and leaves the
+`jetkvm://` registration alone). Set `JETKVM_DATA_DIR` to use a separate data folder (device list,
+log, icons) for testing. Logs are written to
 `%LOCALAPPDATA%\JetKVMDesktop\jetkvm.log`. The device list lives in
 `%LOCALAPPDATA%\JetKVMDesktop\devices.json`.

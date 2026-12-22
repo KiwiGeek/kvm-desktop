@@ -27,15 +27,7 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Border Width="44" Height="44" CornerRadius="10" VerticalAlignment="Top">
-                            <Border.Background>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                    <GradientStop Color="#FF1E5ADC" Offset="0" />
-                                    <GradientStop Color="#FF0A2A6E" Offset="1" />
-                                </LinearGradientBrush>
-                            </Border.Background>
-                            <ui:SymbolIcon Symbol="DesktopKeyboard24" FontSize="22" Foreground="White" />
-                        </Border>
+                        <local:DeviceIconView Device="{Binding Device}" VerticalAlignment="Top" />
                         <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
                             <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                             <TextBlock Text="{Binding Host}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"
@@ -129,7 +121,7 @@
                 BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
             <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap">
                 <Run Text="Tip: connect from a shortcut or terminal with" />
-                <Run Text="JetKVM.exe --connect &quot;name or IP&quot; [--fullscreen]" FontFamily="Cascadia Mono, Consolas" />
+                <Run Text="JetKVM.exe --connect &quot;name or IP&quot; [--fullscreen] [--display 2]" FontFamily="Cascadia Mono, Consolas" />
                 <Run Text="or a jetkvm://name link." />
             </TextBlock>
         </Border>

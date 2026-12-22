@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using JetKVM.Desktop.Core;
 using Wpf.Ui.Controls;
 
@@ -12,6 +13,10 @@ public partial class DeviceDialog : FluentWindow
     private readonly Device _device;
     private bool _busy;
     private string? _lastFailedKey;
+    private string? _iconImage;
+    private readonly List<string> _imported = [];
+
+    private sealed record DisplayChoice(string? Spec, string Label);
 
     /// <summary>The saved (or, for quick connect, possibly unsaved) device after OK.</summary>
     public Device? Result { get; private set; }
@@ -27,6 +32,14 @@ public partial class DeviceDialog : FluentWindow
         AudioCheck.IsChecked = device.AudioEnabled;
         CaptureCheck.IsChecked = device.CaptureSystemKeys;
         FullscreenCheck.IsChecked = device.StartFullscreen;
+        HideCursorCheck.IsChecked = device.HideLocalCursor;
+        InitIconChoices();
+        InitDisplayChoices();
+        Closed += (_, _) =>
+        {
+            // Pictures picked but not kept.
+            foreach (var path in _imported.Where(p => p != Result?.IconImage)) DeviceIconFiles.Delete(path);
+        };
 
         switch (mode)
         {
@@ -159,6 +172,15 @@ public partial class DeviceDialog : FluentWindow
             _device.AudioEnabled = AudioCheck.IsChecked == true;
             _device.CaptureSystemKeys = CaptureCheck.IsChecked == true;
             _device.StartFullscreen = FullscreenCheck.IsChecked == true;
+            _device.HideLocalCursor = HideCursorCheck.IsChecked == true;
+            _device.FullscreenDisplay = (DisplayCombo.SelectedItem as DisplayChoice)?.Spec;
+            _device.Icon = SelectedIconKey();
+            _device.IconColor = SelectedColorKey();
+            if (_device.IconImage != _iconImage)
+            {
+                DeviceIconFiles.Delete(_device.IconImage);
+                _device.IconImage = _iconImage;
+            }
         }
 
         if (_mode != Mode.QuickConnect || SaveCheck.IsChecked == true)
@@ -167,4 +189,109 @@ public partial class DeviceDialog : FluentWindow
         Result = _device;
         DialogResult = true;
     }
+
+    // ------------------------------------------------------------------ icon
+
+    private void InitIconChoices()
+    {
+        _iconImage = _device.IconImage;
+        IconCombo.ItemsSource = DeviceIcons.Kinds;
+        IconCombo.SelectedItem = DeviceIcons.KindOf(_device.Icon);
+        var selected = DeviceIcons.ColorOf(_device.IconColor);
+        foreach (var color in DeviceIcons.Colors)
+        {
+            var swatch = new RadioButton
+            {
+                Style = (Style)FindResource("SwatchStyle"),
+                Background = color.Brush,
+                Tag = color.Key,
+                ToolTip = color.Label,
+                GroupName = "IconColor",
+                IsChecked = color == selected,
+            };
+            swatch.Checked += (_, _) => UpdateIconPreview();
+            SwatchPanel.Children.Add(swatch);
+        }
+        UpdateIconPreview();
+    }
+
+    private string? SelectedIconKey() =>
+        IconCombo.SelectedItem is DeviceIconKind k && k != DeviceIcons.Kinds[0] ? k.Key : null;
+
+    private string? SelectedColorKey()
+    {
+        var key = SwatchPanel.Children.OfType<RadioButton>().FirstOrDefault(r => r.IsChecked == true)?.Tag as string;
+        return key == DeviceIcons.Colors[0].Key ? null : key;
+    }
+
+    private void UpdateIconPreview()
+    {
+        IconPreview.Show(SelectedIconKey(), SelectedColorKey(), _iconImage);
+        var hasPicture = _iconImage != null;
+        ClearPictureButton.Visibility = hasPicture ? Visibility.Visible : Visibility.Collapsed;
+        IconCombo.IsEnabled = SwatchPanel.IsEnabled = !hasPicture;
+        SwatchPanel.Opacity = hasPicture ? 0.4 : 1;
+    }
+
+    private void OnIconChoiceChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (SwatchPanel != null) UpdateIconPreview();
+    }
+
+    private void OnPictureClick(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Choose a picture for this device", Filter = DeviceIconFiles.DialogFilter };
+        if (dlg.ShowDialog(this) != true) return;
+        if (DeviceIcons.LoadImage(dlg.FileName) == null)
+        {
+            ShowInfo(InfoBarSeverity.Error, "Can't use that file", "It couldn't be opened as a picture.");
+            return;
+        }
+        try
+        {
+            var copy = DeviceIconFiles.Import(_device.Id, dlg.FileName);
+            _imported.Add(copy);
+            _iconImage = copy;
+            UpdateIconPreview();
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            ShowInfo(InfoBarSeverity.Error, "Can't use that file", ex.Message);
+        }
+    }
+
+    private void OnClearPictureClick(object sender, RoutedEventArgs e)
+    {
+        _iconImage = null;
+        UpdateIconPreview();
+    }
+
+    // ------------------------------------------------------------------ full-screen display
+
+    private void InitDisplayChoices()
+    {
+        var displays = Displays.GetAll();
+        var choices = new List<DisplayChoice>
+        {
+            new(null, "The display the window is on"),
+            new(Displays.Primary, "Primary display"),
+        };
+        choices.AddRange(displays.Select(d => new DisplayChoice(d.Number.ToString(), d.Label)));
+
+        var saved = _device.FullscreenDisplay;
+        var match = choices.FirstOrDefault(c => string.Equals(c.Spec, saved, StringComparison.OrdinalIgnoreCase));
+        if (match == null && saved != null)
+        {
+            // A monitor name typed on the command line, or a display that isn't connected now: keep it.
+            var now = Displays.Find(saved, displays);
+            match = new DisplayChoice(saved, now != null
+                ? $"{Displays.Describe(saved)} — now {now.Label}"
+                : $"{Displays.Describe(saved)} — not connected");
+            choices.Add(match);
+        }
+        DisplayCombo.ItemsSource = choices;
+        DisplayCombo.SelectedItem = match ?? choices[0];
+    }
+
+    private void OnIdentifyClick(object sender, RoutedEventArgs e) => IdentifyDisplays.Show();
 }

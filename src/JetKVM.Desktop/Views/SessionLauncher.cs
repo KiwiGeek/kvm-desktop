@@ -9,7 +9,8 @@ public static class SessionLauncher
     /// Connects to a saved device by name/IP, or asks for the password of an unknown one.
     /// Returns false if the user cancelled.
     /// </summary>
-    public static bool Connect(string target, bool fullscreen, Window? owner)
+    /// <param name="display">Display for full screen, overriding the device's saved choice (null: use the saved one).</param>
+    public static bool Connect(string target, bool fullscreen, Window? owner, string? display = null)
     {
         var device = DeviceStore.Default.Find(target);
         if (device == null)
@@ -25,11 +26,11 @@ public static class SessionLauncher
             if (dialog.ShowDialog() != true || dialog.Result == null) return false;
             device = dialog.Result;
         }
-        Open(device, fullscreen || device.StartFullscreen);
+        Open(device, fullscreen || device.StartFullscreen, display);
         return true;
     }
 
-    public static void Open(Device device, bool fullscreen)
+    public static void Open(Device device, bool fullscreen, string? display = null)
     {
         // Re-use an open session to the same device instead of fighting over the single WebRTC slot.
         var existing = Application.Current.Windows.OfType<SessionWindow>().FirstOrDefault(w => w.Device.Id == device.Id);
@@ -37,10 +38,11 @@ public static class SessionLauncher
         {
             if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
             existing.Activate();
+            if (display != null) existing.UseDisplay(display, moveNow: fullscreen || existing.IsFullscreen);
             if (fullscreen && !existing.IsFullscreen) existing.SetFullscreen(true);
             return;
         }
-        var w = new SessionWindow(device, fullscreen);
+        var w = new SessionWindow(device, fullscreen, display);
         App.Track(w);
         w.Show();
     }

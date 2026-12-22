@@ -46,19 +46,26 @@ public partial class SessionWindow : Window, IKeyboardSink
     private int _barHoverTicks;
     private int _barAwayTicks;
     private bool _connecting;
+    private string? _displayOverride;
+    private NativeMethods.RECT? _restoreRect;
 
-    public SessionWindow(Device device, bool fullscreen)
+    /// <param name="display">Display for full screen, overriding the device's saved choice.</param>
+    public SessionWindow(Device device, bool fullscreen, string? display = null)
     {
         InitializeComponent();
         Device = device;
         _startFullscreen = fullscreen;
+        _displayOverride = display;
 
         Title = $"{device.DisplayName} — JetKVM";
         DeviceNameText.Text = device.DisplayName;
         BarTitle.Text = device.DisplayName;
         StatusText.Text = device.Host;
         KeysToggle.IsChecked = device.CaptureSystemKeys;
+        CursorToggle.IsChecked = BarCursorToggle.IsChecked = device.HideLocalCursor;
         UpdateAudioUi();
+        ToolbarIcon.Show(device.Icon, device.IconColor, device.IconImage);
+        try { Icon = DeviceIcons.RenderTile(device); } catch (Exception ex) { Log.Error("Render window icon", ex); }
 
         _forwarder = new KeyForwarder
         {
@@ -94,6 +101,44 @@ public partial class SessionWindow : Window, IKeyboardSink
         var dark = 1;
         NativeMethods.DwmSetWindowAttribute(_hwnd, NativeMethods.DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
         KeyboardHook.Register(this);
+
+        // Open on the chosen display (full screen, if asked for, then happens there too).
+        if (FindDisplay(out _) is { } display && !DisplayPlacement.IsOn(_hwnd, display))
+            DisplayPlacement.CenterOn(_hwnd, display);
+    }
+
+    /// <summary>The display choice in effect: from the command line/link, else the device's setting.</summary>
+    public string? DisplaySpec => _displayOverride ?? Device.FullscreenDisplay;
+
+    /// <summary>The chosen display, or null for "whichever the window is on" (or if it isn't connected).</summary>
+    private DisplayInfo? FindDisplay(out string? missing)
+    {
+        missing = null;
+        var spec = DisplaySpec;
+        if (string.IsNullOrWhiteSpace(spec)) return null;
+        var d = Displays.Find(spec);
+        if (d == null)
+        {
+            missing = spec;
+            Log.Info($"Display {spec} not found; using the current display");
+        }
+        return d;
+    }
+
+    /// <summary>Switches to another display choice (e.g. from a second launch); moves now if asked.</summary>
+    public void UseDisplay(string display, bool moveNow)
+    {
+        _displayOverride = display;
+        if (!moveNow || FindDisplay(out _) is not { } d || DisplayPlacement.IsOn(_hwnd, d)) return;
+        if (IsFullscreen)
+        {
+            SetFullscreen(false);
+            SetFullscreen(true);
+        }
+        else
+        {
+            DisplayPlacement.CenterOn(_hwnd, d);
+        }
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -346,6 +391,7 @@ public partial class SessionWindow : Window, IKeyboardSink
         _forwarder.Reset();
         _webReady = true;
         if (IsFullscreen) Post(new { t = "immersive", on = true });
+        if (Device.HideLocalCursor) Post(new { t = "hideCursor", on = true });
         if (IsActive) WebView.Focus();
     }
 
@@ -507,11 +553,21 @@ public partial class SessionWindow : Window, IKeyboardSink
             Toolbar.Visibility = Visibility.Collapsed;
             // Normal → borderless → Maximized makes WPF cover the whole monitor, taskbar included.
             WindowState = WindowState.Normal;
+            _restoreRect = null;
+            var target = FindDisplay(out var missing);
+            if (target != null && !DisplayPlacement.IsOn(_hwnd, target) && NativeMethods.GetWindowRect(_hwnd, out var before))
+            {
+                // Maximising fills the display the window is on, so move it to the chosen one first.
+                _restoreRect = before;
+                DisplayPlacement.CenterOn(_hwnd, target);
+            }
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;
             WindowState = WindowState.Maximized;
             _barTimer.Start();
-            ShowToast("Full screen — move the mouse to the top edge for controls, or press Ctrl+Alt+Enter to leave.");
+            ShowToast(missing != null
+                ? $"{Displays.Describe(missing)} isn't connected, so full screen is on this display. Press Ctrl+Alt+Enter to leave."
+                : "Full screen — move the mouse to the top edge for controls, or press Ctrl+Alt+Enter to leave.");
         }
         else
         {
@@ -521,6 +577,9 @@ public partial class SessionWindow : Window, IKeyboardSink
             WindowState = WindowState.Normal;
             WindowStyle = WindowStyle.SingleBorderWindow;
             ResizeMode = ResizeMode.CanResize;
+            // Back to the display the window came from.
+            if (_restoreRect is { } r) DisplayPlacement.Restore(_hwnd, r);
+            _restoreRect = null;
             WindowState = _restoreState;
             if (_core?.ContainsFullScreenElement == true)
                 _ = _core.ExecuteScriptAsync("document.fullscreenElement && document.exitFullscreen().catch(() => {})");
@@ -738,6 +797,16 @@ public partial class SessionWindow : Window, IKeyboardSink
         _forwarder.Reset();
         PersistDevice(d => d.CaptureSystemKeys = on);
         ShowToast(on ? "Windows shortcuts (Win, Alt+Tab, …) now go to the target." : "Windows shortcuts now stay on this PC.");
+        if (_webReady) WebView.Focus();
+    }
+
+    private void OnCursorToggleClick(object sender, RoutedEventArgs e)
+    {
+        var on = ((ToggleButton)sender).IsChecked == true;
+        CursorToggle.IsChecked = BarCursorToggle.IsChecked = on;
+        PersistDevice(d => d.HideLocalCursor = on);
+        Post(new { t = "hideCursor", on });
+        ShowToast(on ? "This PC's mouse pointer is now hidden over the remote screen." : "This PC's mouse pointer is shown over the remote screen.");
         if (_webReady) WebView.Focus();
     }
 

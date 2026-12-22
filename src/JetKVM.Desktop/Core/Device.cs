@@ -24,6 +24,24 @@ public sealed class Device
     /// <summary>Open the session in full screen.</summary>
     public bool StartFullscreen { get; set; }
 
+    /// <summary>
+    /// Display to use for full screen: a number ("2"), "primary", or a monitor name. Null means
+    /// whichever display the window is on.
+    /// </summary>
+    public string? FullscreenDisplay { get; set; }
+
+    /// <summary>Hide this PC's mouse pointer while it's over the remote picture.</summary>
+    public bool HideLocalCursor { get; set; }
+
+    /// <summary>Kind of machine, shown as the device's icon (see DeviceIcons). Null is the default KVM icon.</summary>
+    public string? Icon { get; set; }
+
+    /// <summary>Icon tile colour key (see DeviceIcons). Null is the default blue.</summary>
+    public string? IconColor { get; set; }
+
+    /// <summary>A picture used instead of the icon: full path of a copy in the app's data folder.</summary>
+    public string? IconImage { get; set; }
+
     public DateTime? LastConnected { get; set; }
 
     [JsonIgnore]

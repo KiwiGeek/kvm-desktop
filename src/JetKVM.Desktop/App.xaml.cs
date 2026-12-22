@@ -48,9 +48,11 @@ public partial class App : Application
             _instance.Listen(args => Dispatcher.BeginInvoke(() => HandleForwardedArgs(args)));
         }
 
-        ShellIntegration.RegisterUrlProtocol();
+        // Debug/test instances leave jetkvm:// pointing at the normal install.
+        if (!WebViewHost.DevToolsEnabled && Environment.GetEnvironmentVariable("JETKVM_DATA_DIR") == null)
+            ShellIntegration.RegisterUrlProtocol();
 
-        if (options.Target != null && SessionLauncher.Connect(options.Target, options.Fullscreen, owner: null))
+        if (options.Target != null && SessionLauncher.Connect(options.Target, options.Fullscreen, owner: null, options.Display))
             return;
 
         ShowMainWindow();
@@ -75,7 +77,7 @@ public partial class App : Application
             return;
         }
         var owner = Current.Windows.OfType<Views.MainWindow>().FirstOrDefault();
-        if (options.Target == null || !SessionLauncher.Connect(options.Target, options.Fullscreen, owner))
+        if (options.Target == null || !SessionLauncher.Connect(options.Target, options.Fullscreen, owner, options.Display))
             ShowMainWindow();
     }
 

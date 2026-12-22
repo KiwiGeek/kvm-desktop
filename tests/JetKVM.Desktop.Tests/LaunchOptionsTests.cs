@@ -52,6 +52,7 @@ public class LaunchOptionsTests
     [Theory]
     [InlineData("--bogus")]
     [InlineData("--connect")]
+    [InlineData("--display")]
     public void BadArgs_ShowHelpWithError(string arg)
     {
         var o = LaunchOptions.Parse([arg]);
@@ -65,5 +66,51 @@ public class LaunchOptionsTests
         var o = LaunchOptions.Parse(["--help"]);
         Assert.True(o.ShowHelp);
         Assert.Null(o.Error);
+    }
+
+    [Theory]
+    [InlineData(new[] { "kvm", "--display", "2" }, "2")]
+    [InlineData(new[] { "-c", "kvm", "-f", "-d", "primary" }, "primary")]
+    [InlineData(new[] { "--display=DELL U2720Q", "kvm" }, "DELL U2720Q")]
+    [InlineData(new[] { "/monitor", "3", "kvm" }, "3")]
+    [InlineData(new[] { "kvm" }, null)]
+    [InlineData(new[] { "kvm", "--display=" }, null)]
+    public void ParsesDisplay(string[] args, string? display)
+    {
+        var o = LaunchOptions.Parse(args);
+        Assert.False(o.ShowHelp);
+        Assert.Equal("kvm", o.Target);
+        Assert.Equal(display, o.Display);
+    }
+
+    [Theory]
+    [InlineData("jetkvm://kvm/?fullscreen=1&display=2", true, "2")]
+    [InlineData("jetkvm://kvm?display=DELL%20U2720Q", false, "DELL U2720Q")]
+    [InlineData("jetkvm://kvm?monitor=primary&fs=1", true, "primary")]
+    [InlineData("jetkvm://kvm?display=", false, null)]
+    public void ParsesDisplayInUrls(string url, bool fullscreen, string? display)
+    {
+        var o = LaunchOptions.Parse([url]);
+        Assert.Equal("kvm", o.Target);
+        Assert.Equal(fullscreen, o.Fullscreen);
+        Assert.Equal(display, o.Display);
+    }
+
+    [Fact]
+    public void CommandLineDisplay_WinsOverNothingInUrl()
+    {
+        var o = LaunchOptions.Parse(["--display", "3", "jetkvm://kvm?fullscreen=1"]);
+        Assert.Equal("3", o.Display);
+        Assert.True(o.Fullscreen);
+    }
+
+    [Fact]
+    public void BuildUrl_WithDisplay_RoundTrips()
+    {
+        var url = LaunchOptions.BuildUrl("Lab", fullscreen: true, display: "LG HDR 4K");
+        var o = LaunchOptions.Parse([url]);
+        Assert.Equal("Lab", o.Target);
+        Assert.True(o.Fullscreen);
+        Assert.Equal("LG HDR 4K", o.Display);
     }
 }

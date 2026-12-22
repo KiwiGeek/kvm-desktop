@@ -3,14 +3,36 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  Title="Add device"
-                 Width="460"
+                 Width="500"
                  SizeToContent="Height"
                  ResizeMode="NoResize"
                  WindowStartupLocation="CenterOwner"
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="Mica"
                  ShowInTaskbar="False"
+                 xmlns:local="clr-namespace:JetKVM.Desktop.Views"
                  Icon="/Assets/app.ico">
+    <ui:FluentWindow.Resources>
+        <Style x:Key="SwatchStyle" TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Margin" Value="0,0,6,0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Grid Width="26" Height="26" Background="Transparent">
+                            <Ellipse x:Name="Ring" Stroke="{DynamicResource TextFillColorPrimaryBrush}" StrokeThickness="2" Visibility="Hidden" />
+                            <Ellipse Margin="4" Fill="{TemplateBinding Background}" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </ui:FluentWindow.Resources>
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -35,10 +57,51 @@
             <TextBlock Text="Password" Margin="0,14,0,6" />
             <ui:PasswordBox x:Name="PasswordBox" PlaceholderText="Device password" Icon="{ui:SymbolIcon LockClosed24}" />
 
-            <StackPanel x:Name="OptionsPanel" Margin="0,16,0,0">
-                <CheckBox x:Name="AudioCheck" IsChecked="True" Content="Play the target's audio on this PC" />
+            <StackPanel x:Name="OptionsPanel" Margin="0,14,0,0">
+                <TextBlock Text="Icon" Margin="0,0,0,6" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <local:DeviceIconView x:Name="IconPreview" Width="64" Height="64" VerticalAlignment="Top" />
+                    <StackPanel Grid.Column="1" Margin="14,0,0,0">
+                        <ComboBox x:Name="IconCombo" SelectionChanged="OnIconChoiceChanged">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal">
+                                        <ui:SymbolIcon Symbol="{Binding Symbol}" FontSize="18" />
+                                        <TextBlock Text="{Binding Label}" Margin="10,0,0,0" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <Grid Margin="0,8,0,0">
+                            <StackPanel x:Name="SwatchPanel" Orientation="Horizontal" VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <ui:Button x:Name="PictureButton" Icon="{ui:SymbolIcon ImageAdd24}" ToolTip="Use a picture instead of the icon" Click="OnPictureClick" />
+                                <ui:Button x:Name="ClearPictureButton" Icon="{ui:SymbolIcon ImageOff24}" Margin="6,0,0,0" ToolTip="Remove the picture" Click="OnClearPictureClick" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+
+                <TextBlock Text="Full screen on" Margin="0,14,0,6" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox x:Name="DisplayCombo" DisplayMemberPath="Label" />
+                    <ui:Button Grid.Column="1" Margin="8,0,0,0" Content="Identify" Icon="{ui:SymbolIcon ScreenSearch24}"
+                               ToolTip="Show each display's number on it" Click="OnIdentifyClick" />
+                </Grid>
+
+                <CheckBox x:Name="AudioCheck" Margin="0,14,0,0" IsChecked="True" Content="Play the target's audio on this PC" />
                 <CheckBox x:Name="CaptureCheck" IsChecked="True" Margin="0,6,0,0"
                           Content="Send Windows shortcuts (Win, Alt+Tab, …) to the target" />
+                <CheckBox x:Name="HideCursorCheck" Margin="0,6,0,0"
+                          Content="Hide this PC's mouse pointer over the remote screen" />
                 <CheckBox x:Name="FullscreenCheck" Margin="0,6,0,0" Content="Always open in full screen" />
             </StackPanel>
             <CheckBox x:Name="SaveCheck" Margin="0,6,0,0" IsChecked="True" Visibility="Collapsed"
