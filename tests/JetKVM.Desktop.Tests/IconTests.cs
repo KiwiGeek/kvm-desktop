@@ -83,7 +83,8 @@ public class IconTests
     [InlineData(null, "server", null)]                  // no art for this icon
     [InlineData(null, null, null)]
     [InlineData("none", "apple", null)]                 // explicitly no picture
-    [InlineData("builtin:omarchy", "apple", "builtin:omarchy")] // explicit choice wins
+    [InlineData("builtin:omarchy", "apple", "builtin:macos")]  // art can't be moved to another OS
+    [InlineData("builtin:omarchy", "server", null)]
     [InlineData(@"C:\p\me.png", "apple", @"C:\p\me.png")]
     public void CardArt_ResolvesAutomaticNoneAndExplicit(string? choice, string? icon, string? shown) =>
         Assert.Equal(shown, CardArt.Resolve(choice, icon));

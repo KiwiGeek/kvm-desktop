@@ -3,8 +3,8 @@ using JetKVM.Desktop.Core;
 namespace JetKVM.Desktop.Views;
 
 /// <summary>
-/// Card pictures bundled with the app (Assets/CardArt). A device refers to one as "builtin:key";
-/// with no picture chosen, a device whose icon matches <see cref="IconKey"/> shows it automatically.
+/// Card pictures bundled with the app (Assets/CardArt). They aren't chosen directly: with the card
+/// picture on Automatic, a device whose icon matches <see cref="IconKey"/> shows the art.
 /// </summary>
 public sealed record CardArt(string Key, string Label, string IconKey)
 {
@@ -38,10 +38,12 @@ public sealed record CardArt(string Key, string Label, string IconKey)
         iconKey == null ? null : All.FirstOrDefault(a => a.IconKey == iconKey);
 
     /// <summary>The picture a card actually shows for a choice and icon (null: none).</summary>
+    /// <remarks>Built-in art only ever goes with its own icon: an older "builtin:key" choice counts as Automatic.</remarks>
     public static string? Resolve(string? cardImage, string? iconKey) => cardImage switch
     {
         null or "" => ForIcon(iconKey)?.Reference,
         Device.NoCardImage => null,
+        _ when IsBuiltIn(cardImage) => ForIcon(iconKey)?.Reference,
         _ => cardImage,
     };
 

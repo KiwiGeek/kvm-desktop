@@ -95,6 +95,13 @@
                 </Grid>
 
                 <TextBlock Text="Card picture" Margin="0,14,0,6" />
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                    <RadioButton x:Name="CardAutoRadio" GroupName="CardPicture" Content="Automatic" Checked="OnCardModeChecked"
+                                 ToolTip="Built-in art that matches the device's icon, if there is any" />
+                    <RadioButton x:Name="CardOwnRadio" GroupName="CardPicture" Content="My picture" Margin="16,0,0,0" Checked="OnCardModeChecked"
+                                 ToolTip="A picture from this computer" />
+                    <RadioButton x:Name="CardNoneRadio" GroupName="CardPicture" Content="None" Margin="16,0,0,0" Checked="OnCardModeChecked" />
+                </StackPanel>
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -110,12 +117,9 @@
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                         </Grid>
                     </Border>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="8,0,0,0" VerticalAlignment="Center">
-                        <ui:Button x:Name="ArtButton" Icon="{ui:SymbolIcon Sparkle24}" Margin="0,0,6,0"
-                                   ToolTip="Built-in card art. Automatic uses the art that matches the icon." Click="OnArtClick" />
-                        <ui:Button Icon="{ui:SymbolIcon ImageAdd24}" ToolTip="Choose a picture to show faded behind this device's card" Click="OnPictureClick" />
-                        <ui:Button x:Name="ClearPictureButton" Icon="{ui:SymbolIcon ImageOff24}" Margin="6,0,0,0" ToolTip="Show no picture" Click="OnClearPictureClick" />
-                    </StackPanel>
+                    <ui:Button x:Name="ChoosePictureButton" Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center"
+                               Content="Choose…" Icon="{ui:SymbolIcon ImageAdd24}" Click="OnPictureClick"
+                               ToolTip="Choose a picture from this computer" />
                 </Grid>
                 <Grid x:Name="FadePanel" Margin="0,8,0,0">
                     <Grid.ColumnDefinitions>
