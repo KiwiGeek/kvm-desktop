@@ -15,7 +15,8 @@ working across firmware updates. The native shell adds what a browser tab can't 
   as Ubuntu, Arch and Omarchy, the BSDs, Proxmox, TrueNAS, Unraid, Raspberry Pi and more). Pick a
   tile colour, or leave it on Automatic to use the logo's own colour. The icon appears on the
   device card, the session toolbar and the taskbar.
-- **Card pictures.** Show any picture faded behind a device's card, with adjustable strength.
+- **Card pictures.** Each OS / product icon has its own portrait, shown behind the device's card
+  automatically. Or use a picture of your own, or none, with adjustable strength.
 - **Command line and links.** Connect straight to a device by name or IP, optionally in full screen.
   A `jetkvm://` URL protocol is registered per user automatically.
 - **Windows shortcuts go to the target.** Win, Win+<key>, Alt+Tab, Alt+Esc, Alt+Space, Alt+F4,
@@ -97,6 +98,7 @@ dotnet test                  # unit tests
 | `src/JetKVM.Desktop/Views` | Device list, add/edit dialog, session window |
 | `tests/JetKVM.Desktop.Tests` | xUnit tests |
 | `tools/make-icon.ps1` | Regenerates `Assets/app.ico` |
+| `src/JetKVM.Desktop/Assets/CardArt` | Built-in card portraits, one per OS icon (`<icon key>.jpg`, 1200 px wide), listed in `Views/CardArt.cs` |
 | `tools/make-os-icons.mjs` | Regenerates `Views/OsIcons.g.cs` (OS logos from Simple Icons) and `THIRD-PARTY-NOTICES.md` |
 
 ### How a session works
