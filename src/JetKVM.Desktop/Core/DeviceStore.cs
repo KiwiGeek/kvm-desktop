@@ -57,7 +57,7 @@ public sealed class DeviceStore
     public void Remove(Guid id)
     {
         var all = Load();
-        foreach (var d in all.Where(d => d.Id == id)) DeviceIconFiles.Delete(d.IconImage);
+        foreach (var d in all.Where(d => d.Id == id)) CardPictures.Delete(d.CardImage);
         all.RemoveAll(d => d.Id == id);
         Save(all);
     }

@@ -64,7 +64,7 @@ public partial class SessionWindow : Window, IKeyboardSink
         KeysToggle.IsChecked = device.CaptureSystemKeys;
         CursorToggle.IsChecked = BarCursorToggle.IsChecked = device.HideLocalCursor;
         UpdateAudioUi();
-        ToolbarIcon.Show(device.Icon, device.IconColor, device.IconImage);
+        ToolbarIcon.Show(device.Icon, device.IconColor);
         try { Icon = DeviceIcons.RenderTile(device); } catch (Exception ex) { Log.Error("Render window icon", ex); }
 
         _forwarder = new KeyForwarder

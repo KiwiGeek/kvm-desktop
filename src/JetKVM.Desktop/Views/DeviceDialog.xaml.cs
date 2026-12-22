@@ -13,7 +13,7 @@ public partial class DeviceDialog : FluentWindow
     private readonly Device _device;
     private bool _busy;
     private string? _lastFailedKey;
-    private string? _iconImage;
+    private string? _cardImage;
     private readonly List<string> _imported = [];
 
     private sealed record DisplayChoice(string? Spec, string Label);
@@ -38,7 +38,7 @@ public partial class DeviceDialog : FluentWindow
         Closed += (_, _) =>
         {
             // Pictures picked but not kept.
-            foreach (var path in _imported.Where(p => p != Result?.IconImage)) DeviceIconFiles.Delete(path);
+            foreach (var path in _imported.Where(p => p != Result?.CardImage)) CardPictures.Delete(path);
         };
 
         switch (mode)
@@ -176,10 +176,11 @@ public partial class DeviceDialog : FluentWindow
             _device.FullscreenDisplay = (DisplayCombo.SelectedItem as DisplayChoice)?.Spec;
             _device.Icon = SelectedIconKey();
             _device.IconColor = SelectedColorKey();
-            if (_device.IconImage != _iconImage)
+            _device.CardImageOpacity = Math.Round(FadeSlider.Value, 2);
+            if (_device.CardImage != _cardImage)
             {
-                DeviceIconFiles.Delete(_device.IconImage);
-                _device.IconImage = _iconImage;
+                CardPictures.Delete(_device.CardImage);
+                _device.CardImage = _cardImage;
             }
         }
 
@@ -194,43 +195,50 @@ public partial class DeviceDialog : FluentWindow
 
     private void InitIconChoices()
     {
-        _iconImage = _device.IconImage;
-        IconCombo.ItemsSource = DeviceIcons.Kinds;
+        var view = new System.Windows.Data.ListCollectionView(DeviceIcons.Kinds.ToList());
+        view.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(DeviceIconKind.Category)));
+        IconCombo.ItemsSource = view;
         IconCombo.SelectedItem = DeviceIcons.KindOf(_device.Icon);
-        var selected = DeviceIcons.ColorOf(_device.IconColor);
-        foreach (var color in DeviceIcons.Colors)
-        {
-            var swatch = new RadioButton
-            {
-                Style = (Style)FindResource("SwatchStyle"),
-                Background = color.Brush,
-                Tag = color.Key,
-                ToolTip = color.Label,
-                GroupName = "IconColor",
-                IsChecked = color == selected,
-            };
-            swatch.Checked += (_, _) => UpdateIconPreview();
-            SwatchPanel.Children.Add(swatch);
-        }
+
+        // Automatic (no key): the logo's own colour, or blue for other icons. Then the fixed colours.
+        AddSwatch(null, "Automatic — the logo's own colour (blue for other icons)", _device.IconColor);
+        foreach (var color in DeviceIcons.Colors) AddSwatch(color.Key, color.Label, _device.IconColor);
+        if (!SwatchPanel.Children.OfType<RadioButton>().Any(r => r.IsChecked == true))
+            ((RadioButton)SwatchPanel.Children[0]).IsChecked = true;
+
+        _cardImage = _device.CardImage;
+        FadeSlider.Value = _device.CardImageOpacity is > 0 and <= 1 ? _device.CardImageOpacity : Device.DefaultCardImageOpacity;
         UpdateIconPreview();
+        UpdateCardPreview();
     }
 
-    private string? SelectedIconKey() =>
-        IconCombo.SelectedItem is DeviceIconKind k && k != DeviceIcons.Kinds[0] ? k.Key : null;
-
-    private string? SelectedColorKey()
+    private void AddSwatch(string? key, string label, string? current)
     {
-        var key = SwatchPanel.Children.OfType<RadioButton>().FirstOrDefault(r => r.IsChecked == true)?.Tag as string;
-        return key == DeviceIcons.Colors[0].Key ? null : key;
+        var swatch = new RadioButton
+        {
+            Style = (Style)FindResource("SwatchStyle"),
+            Tag = key,
+            ToolTip = label,
+            GroupName = "IconColor",
+            IsChecked = key == current,
+        };
+        swatch.Checked += (_, _) => UpdateIconPreview();
+        SwatchPanel.Children.Add(swatch);
     }
+
+    private DeviceIconKind SelectedKind() => IconCombo.SelectedItem as DeviceIconKind ?? DeviceIcons.Kinds[0];
+
+    private string? SelectedIconKey() => SelectedKind() is var k && k != DeviceIcons.Kinds[0] ? k.Key : null;
+
+    private string? SelectedColorKey() =>
+        SwatchPanel.Children.OfType<RadioButton>().FirstOrDefault(r => r.IsChecked == true)?.Tag as string;
 
     private void UpdateIconPreview()
     {
-        IconPreview.Show(SelectedIconKey(), SelectedColorKey(), _iconImage);
-        var hasPicture = _iconImage != null;
-        ClearPictureButton.Visibility = hasPicture ? Visibility.Visible : Visibility.Collapsed;
-        IconCombo.IsEnabled = SwatchPanel.IsEnabled = !hasPicture;
-        SwatchPanel.Opacity = hasPicture ? 0.4 : 1;
+        IconPreview.Show(SelectedIconKey(), SelectedColorKey());
+        // The Automatic swatch shows what Automatic means for the chosen icon.
+        foreach (var r in SwatchPanel.Children.OfType<RadioButton>())
+            r.Background = DeviceIcons.TileBrush(SelectedKind(), r.Tag as string);
     }
 
     private void OnIconChoiceChanged(object sender, SelectionChangedEventArgs e)
@@ -238,9 +246,28 @@ public partial class DeviceDialog : FluentWindow
         if (SwatchPanel != null) UpdateIconPreview();
     }
 
+    // ------------------------------------------------------------------ card picture
+
+    private void UpdateCardPreview()
+    {
+        var image = DeviceIcons.LoadImage(_cardImage, 600);
+        CardPreviewImage.Background = image == null ? null : new System.Windows.Media.ImageBrush(image)
+        {
+            Stretch = System.Windows.Media.Stretch.UniformToFill,
+        };
+        CardPreviewImage.Opacity = FadeSlider.Value;
+        CardPreviewText.Visibility = image == null ? Visibility.Visible : Visibility.Collapsed;
+        ClearPictureButton.Visibility = FadePanel.Visibility = image == null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void OnFadeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (CardPreviewImage != null) CardPreviewImage.Opacity = e.NewValue;
+    }
+
     private void OnPictureClick(object sender, RoutedEventArgs e)
     {
-        var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Choose a picture for this device", Filter = DeviceIconFiles.DialogFilter };
+        var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Choose a picture for this device's card", Filter = CardPictures.DialogFilter };
         if (dlg.ShowDialog(this) != true) return;
         if (DeviceIcons.LoadImage(dlg.FileName) == null)
         {
@@ -249,10 +276,10 @@ public partial class DeviceDialog : FluentWindow
         }
         try
         {
-            var copy = DeviceIconFiles.Import(_device.Id, dlg.FileName);
+            var copy = CardPictures.Import(_device.Id, dlg.FileName);
             _imported.Add(copy);
-            _iconImage = copy;
-            UpdateIconPreview();
+            _cardImage = copy;
+            UpdateCardPreview();
         }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
         {
@@ -262,8 +289,8 @@ public partial class DeviceDialog : FluentWindow
 
     private void OnClearPictureClick(object sender, RoutedEventArgs e)
     {
-        _iconImage = null;
-        UpdateIconPreview();
+        _cardImage = null;
+        UpdateCardPreview();
     }
 
     // ------------------------------------------------------------------ full-screen display

@@ -1,0 +1,156 @@
+// Regenerates src/JetKVM.Desktop/Views/OsIcons.g.cs and THIRD-PARTY-NOTICES.md from Simple Icons
+// (https://simpleicons.org).
+// Usage: node tools/make-os-icons.mjs
+//
+// Most Simple Icons logos are CC0 1.0; the few with other licences (attribution required) are
+// listed in THIRD-PARTY-NOTICES.md. Logos under custom brand terms are refused. All logos remain
+// trademarks of their owners and are used only to identify the operating system or product
+// running on a machine.
+import { writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const VERSION = '16.41.0';
+const BASE = `https://cdn.jsdelivr.net/npm/simple-icons@${VERSION}`;
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+// Not in Simple Icons any more: a plain four-pane window, drawn here. [label, hex, WPF path]
+const BUILT_IN = {
+  windows: ['Windows', '0078D4', 'F1 M0 0 H11.4 V11.4 H0 Z M12.6 0 H24 V11.4 H12.6 Z M0 12.6 H11.4 V24 H0 Z M12.6 12.6 H24 V24 H12.6 Z'],
+};
+
+// [key, Simple Icons slug (null = built in), label shown in the app]
+const ICONS = [
+  ['windows', null, 'Windows'],
+  ['apple', 'apple', 'macOS / Apple'],
+  ['linux', 'linux', 'Linux'],
+  ['ubuntu', 'ubuntu', 'Ubuntu'],
+  ['debian', 'debian', 'Debian'],
+  ['arch', 'archlinux', 'Arch Linux'],
+  ['omarchy', 'omarchy', 'Omarchy'],
+  ['hyprland', 'hyprland', 'Hyprland'],
+  ['endeavouros', 'endeavouros', 'EndeavourOS'],
+  ['manjaro', 'manjaro', 'Manjaro'],
+  ['mint', 'linuxmint', 'Linux Mint'],
+  ['popos', 'popos', 'Pop!_OS'],
+  ['zorin', 'zorin', 'Zorin OS'],
+  ['elementary', 'elementary', 'elementary OS'],
+  ['nixos', 'nixos', 'NixOS'],
+  ['opensuse', 'opensuse', 'openSUSE'],
+  ['redhat', 'redhat', 'Red Hat'],
+  ['rocky', 'rockylinux', 'Rocky Linux'],
+  ['alma', 'almalinux', 'AlmaLinux'],
+  ['centos', 'centos', 'CentOS'],
+  ['gentoo', 'gentoo', 'Gentoo'],
+  ['alpine', 'alpinelinux', 'Alpine Linux'],
+  ['kali', 'kalilinux', 'Kali Linux'],
+  ['freebsd', 'freebsd', 'FreeBSD'],
+  ['openbsd', 'openbsd', 'OpenBSD'],
+  ['chromeos', 'googlechrome', 'ChromeOS'],
+  ['android', 'android', 'Android'],
+  ['steamdeck', 'steamdeck', 'Steam Deck / SteamOS'],
+  ['raspberrypi', 'raspberrypi', 'Raspberry Pi'],
+  ['proxmox', 'proxmox', 'Proxmox'],
+  ['vmware', 'vmware', 'VMware ESXi'],
+  ['truenas', 'truenas', 'TrueNAS'],
+  ['unraid', 'unraid', 'Unraid'],
+  ['synology', 'synology', 'Synology'],
+  ['qnap', 'qnap', 'QNAP'],
+  ['pfsense', 'pfsense', 'pfSense'],
+  ['opnsense', 'opnsense', 'OPNsense'],
+  ['homeassistant', 'homeassistant', 'Home Assistant'],
+];
+
+// SVG path data allows things WPF's path syntax doesn't ("1.5.5" for 1.5 0.5, arc flags written
+// without separators such as "a1 1 0 011 1"), so tokenise properly and re-emit with spaces.
+function normalizePath(d) {
+  const out = [];
+  let i = 0;
+  let cmd = null;
+  let argIndex = 0;
+  const skip = () => { while (i < d.length && /[\s,]/.test(d[i])) i++; };
+  const number = () => {
+    const m = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?/.exec(d.slice(i));
+    if (!m) throw new Error(`Bad number at ${i}: ${d.slice(i, i + 20)}`);
+    i += m[0].length;
+    return m[0];
+  };
+  for (;;) {
+    skip();
+    if (i >= d.length) break;
+    const c = d[i];
+    if (/[a-zA-Z]/.test(c)) {
+      cmd = c;
+      argIndex = 0;
+      out.push(c);
+      i++;
+      continue;
+    }
+    if (!cmd) throw new Error('Path data must start with a command');
+    // Arc flags (4th and 5th of each 7 arguments) are single characters.
+    if ((cmd === 'a' || cmd === 'A') && (argIndex % 7 === 3 || argIndex % 7 === 4)) {
+      out.push(d[i]);
+      i++;
+    } else {
+      out.push(number());
+    }
+    argIndex++;
+  }
+  // F1 = nonzero fill rule, which is SVG's default.
+  return 'F1 ' + out.join(' ');
+}
+
+const entries = await (await fetch(`${BASE}/data/simple-icons.json`)).json();
+
+const lines = [];
+const notices = [];
+for (const [key, slug, label] of ICONS) {
+  if (!slug) {
+    const [, hex, path] = BUILT_IN[key];
+    lines.push(`        new("${key}", "${label}", "#${hex}", "${path}"),`);
+    continue;
+  }
+  const meta = entries.find((e) => e.slug === slug);
+  if (!meta) throw new Error(`No metadata for ${slug}`);
+  const licence = meta.license?.type;
+  if (licence === 'custom') throw new Error(`${slug} is under custom brand terms (${meta.license.url}); leave it out`);
+  if (licence) notices.push(`- **${meta.title}** logo. Licence: ${licence}. Source: ${meta.source}`);
+  const svg = await (await fetch(`${BASE}/icons/${slug}.svg`)).text();
+  const d = /<path d="([^"]+)"/.exec(svg)?.[1];
+  if (!d) throw new Error(`No path in ${slug}.svg`);
+  lines.push(`        new("${key}", "${label}", "#${meta.hex}", "${normalizePath(d)}"),`);
+  console.log(`${key.padEnd(16)} ${meta.title} #${meta.hex}${licence ? ` (${licence})` : ''}`);
+}
+
+writeFileSync(join(ROOT, 'src', 'JetKVM.Desktop', 'Views', 'OsIcons.g.cs'), `// <auto-generated>
+// Generated by tools/make-os-icons.mjs from Simple Icons ${VERSION} (https://simpleicons.org).
+// Licences: see THIRD-PARTY-NOTICES.md. The logos are trademarks of their respective owners,
+// shown only to identify the system a device controls.
+// </auto-generated>
+namespace JetKVM.Desktop.Views;
+
+public static partial class OsIcons
+{
+    public static readonly IReadOnlyList<OsIcon> All =
+    [
+${lines.join('\n')}
+    ];
+}
+`);
+
+writeFileSync(join(ROOT, 'THIRD-PARTY-NOTICES.md'), `# Third-party notices
+
+## Operating system and product logos
+
+The operating system and product icons come from [Simple Icons](https://simpleicons.org) ${VERSION},
+converted to WPF path data by \`tools/make-os-icons.mjs\`. Simple Icons is released under
+[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The logos below carry their own
+licences, which require attribution:
+
+${notices.join('\n')}
+
+All logos are trademarks of their respective owners. They are used only to identify the operating
+system or product running on a machine and don't imply endorsement. The Windows icon is a plain
+four-pane window drawn for this app.
+`);
+console.log('Wrote OsIcons.g.cs and THIRD-PARTY-NOTICES.md');

@@ -13,6 +13,13 @@ if (-not $SkipTests) {
 }
 
 $out = Join-Path $PSScriptRoot "dist\$Runtime"
+
+# A running copy locks the exe, and the SDK then fails with an unhelpful bundler error.
+$exePath = Join-Path $out 'JetKVM.exe'
+$running = Get-Process JetKVM -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exePath }
+if ($running) {
+    throw "JetKVM.exe from $out is running (PID $($running.Id -join ', ')). Close it and run the build again."
+}
 dotnet publish src\JetKVM.Desktop\JetKVM.Desktop.csproj --nologo -c Release -r $Runtime --self-contained true `
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
     -p:DebugType=none -o $out

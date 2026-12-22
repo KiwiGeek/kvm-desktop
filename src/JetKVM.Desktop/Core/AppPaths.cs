@@ -14,8 +14,8 @@ public static class AppPaths
 
     public static string WebViewDataDirectory => Path.Combine(DataDirectory, "WebView2");
 
-    /// <summary>Copies of pictures chosen as device icons.</summary>
-    public static string IconsDirectory => Path.Combine(DataDirectory, "icons");
+    /// <summary>Copies of pictures chosen for device cards.</summary>
+    public static string PicturesDirectory => Path.Combine(DataDirectory, "pictures");
 
     public static string LogFile => Path.Combine(DataDirectory, "jetkvm.log");
 

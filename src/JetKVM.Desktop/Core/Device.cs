@@ -36,11 +36,16 @@ public sealed class Device
     /// <summary>Kind of machine, shown as the device's icon (see DeviceIcons). Null is the default KVM icon.</summary>
     public string? Icon { get; set; }
 
-    /// <summary>Icon tile colour key (see DeviceIcons). Null is the default blue.</summary>
+    /// <summary>Icon tile colour key (see DeviceIcons). Null is Automatic: a logo's own colour, else blue.</summary>
     public string? IconColor { get; set; }
 
-    /// <summary>A picture used instead of the icon: full path of a copy in the app's data folder.</summary>
-    public string? IconImage { get; set; }
+    /// <summary>A picture shown faded behind the device's card: full path of a copy in the app's data folder.</summary>
+    public string? CardImage { get; set; }
+
+    /// <summary>How strongly the card picture shows, 0.05–1.</summary>
+    public double CardImageOpacity { get; set; } = DefaultCardImageOpacity;
+
+    public const double DefaultCardImageOpacity = 0.3;
 
     public DateTime? LastConnected { get; set; }
 

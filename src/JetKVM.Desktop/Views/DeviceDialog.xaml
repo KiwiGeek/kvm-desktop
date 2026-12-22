@@ -66,24 +66,64 @@
                     </Grid.ColumnDefinitions>
                     <local:DeviceIconView x:Name="IconPreview" Width="64" Height="64" VerticalAlignment="Top" />
                     <StackPanel Grid.Column="1" Margin="14,0,0,0">
-                        <ComboBox x:Name="IconCombo" SelectionChanged="OnIconChoiceChanged">
+                        <ComboBox x:Name="IconCombo" SelectionChanged="OnIconChoiceChanged" MaxDropDownHeight="420">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal">
-                                        <ui:SymbolIcon Symbol="{Binding Symbol}" FontSize="18" />
+                                        <Grid Width="18" Height="18">
+                                            <ui:SymbolIcon Symbol="{Binding Symbol}" FontSize="18" Visibility="{Binding SymbolVisibility}" />
+                                            <Path Data="{Binding Logo}" Stretch="Uniform" Visibility="{Binding LogoVisibility}"
+                                                  Fill="{DynamicResource TextFillColorPrimaryBrush}" />
+                                        </Grid>
                                         <TextBlock Text="{Binding Label}" Margin="10,0,0,0" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
+                            <ComboBox.GroupStyle>
+                                <GroupStyle>
+                                    <GroupStyle.HeaderTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Name}" Margin="10,8,0,4" FontSize="12" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        </DataTemplate>
+                                    </GroupStyle.HeaderTemplate>
+                                </GroupStyle>
+                            </ComboBox.GroupStyle>
                         </ComboBox>
-                        <Grid Margin="0,8,0,0">
-                            <StackPanel x:Name="SwatchPanel" Orientation="Horizontal" VerticalAlignment="Center" />
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                <ui:Button x:Name="PictureButton" Icon="{ui:SymbolIcon ImageAdd24}" ToolTip="Use a picture instead of the icon" Click="OnPictureClick" />
-                                <ui:Button x:Name="ClearPictureButton" Icon="{ui:SymbolIcon ImageOff24}" Margin="6,0,0,0" ToolTip="Remove the picture" Click="OnClearPictureClick" />
-                            </StackPanel>
-                        </Grid>
+                        <StackPanel x:Name="SwatchPanel" Orientation="Horizontal" Margin="0,8,0,0" />
                     </StackPanel>
+                </Grid>
+
+                <TextBlock Text="Card picture" Margin="0,14,0,6" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <!-- Preview: the picture as it will sit behind the device's card -->
+                    <Border x:Name="CardPreview" Height="64" CornerRadius="8" BorderThickness="1"
+                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                        <Grid>
+                            <Border x:Name="CardPreviewImage" CornerRadius="7" />
+                            <TextBlock x:Name="CardPreviewText" Text="No picture" Margin="14,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </Grid>
+                    </Border>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="8,0,0,0" VerticalAlignment="Center">
+                        <ui:Button Icon="{ui:SymbolIcon ImageAdd24}" ToolTip="Choose a picture to show faded behind this device's card" Click="OnPictureClick" />
+                        <ui:Button x:Name="ClearPictureButton" Icon="{ui:SymbolIcon ImageOff24}" Margin="6,0,0,0" ToolTip="Remove the picture" Click="OnClearPictureClick" />
+                    </StackPanel>
+                </Grid>
+                <Grid x:Name="FadePanel" Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Strength" VerticalAlignment="Center" Margin="0,0,12,0"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <Slider x:Name="FadeSlider" Grid.Column="1" Minimum="0.05" Maximum="1" SmallChange="0.05" LargeChange="0.1"
+                            VerticalAlignment="Center" ValueChanged="OnFadeChanged" />
                 </Grid>
 
                 <TextBlock Text="Full screen on" Margin="0,14,0,6" />

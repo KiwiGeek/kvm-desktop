@@ -19,6 +19,13 @@ public sealed class DeviceItem(Device device) : INotifyPropertyChanged
 
     public string Host => Device.Host;
 
+    /// <summary>The card's faded background picture, if any.</summary>
+    public Brush? CardBrush { get; } = DeviceIcons.LoadImage(device.CardImage, 640) is { } image
+        ? new ImageBrush(image) { Stretch = Stretch.UniformToFill }
+        : null;
+
+    public double CardImageOpacity => Device.CardImageOpacity is > 0 and <= 1 ? Device.CardImageOpacity : Device.DefaultCardImageOpacity;
+
     public DeviceReachability Status
     {
         get => _status;

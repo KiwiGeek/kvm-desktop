@@ -10,9 +10,12 @@ working across firmware updates. The native shell adds what a browser tab can't 
 - **Device list.** Add JetKVMs by IP address or host name with their local password (encrypted
   per Windows user with DPAPI). Shows online/offline status, edit, remove, desktop shortcuts and
   "copy command line" / "copy jetkvm:// link".
-- **Machine icons.** Give each device an icon for the kind of machine behind it (desktop, Mac,
-  laptop, server, NAS, router, …) and a tile colour, or use any picture. The icon appears on the
+- **Machine icons.** Give each device an icon: a kind of machine (desktop, laptop, server, NAS,
+  router, …) or an operating system / product logo (Windows, macOS, Linux and its distributions such
+  as Ubuntu, Arch and Omarchy, the BSDs, Proxmox, TrueNAS, Unraid, Raspberry Pi and more). Pick a
+  tile colour, or leave it on Automatic to use the logo's own colour. The icon appears on the
   device card, the session toolbar and the taskbar.
+- **Card pictures.** Show any picture faded behind a device's card, with adjustable strength.
 - **Command line and links.** Connect straight to a device by name or IP, optionally in full screen.
   A `jetkvm://` URL protocol is registered per user automatically.
 - **Windows shortcuts go to the target.** Win, Win+<key>, Alt+Tab, Alt+Esc, Alt+Space, Alt+F4,
@@ -94,6 +97,7 @@ dotnet test                  # unit tests
 | `src/JetKVM.Desktop/Views` | Device list, add/edit dialog, session window |
 | `tests/JetKVM.Desktop.Tests` | xUnit tests |
 | `tools/make-icon.ps1` | Regenerates `Assets/app.ico` |
+| `tools/make-os-icons.mjs` | Regenerates `Views/OsIcons.g.cs` (OS logos from Simple Icons) and `THIRD-PARTY-NOTICES.md` |
 
 ### How a session works
 

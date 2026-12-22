@@ -12,11 +12,14 @@
                  Icon="/Assets/app.ico">
     <Window.Resources>
         <DataTemplate x:Key="DeviceCardTemplate" DataType="{x:Type local:DeviceItem}">
-            <Border Width="300" Margin="0,0,16,16" Padding="18" CornerRadius="8"
+            <Border Width="300" Margin="0,0,16,16" CornerRadius="8"
                     Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                     MouseLeftButtonDown="OnCardMouseDown" Cursor="Hand">
-                <Grid>
+              <Grid>
+                <!-- Optional picture, faded, behind the card's content -->
+                <Border CornerRadius="7" Background="{Binding CardBrush}" Opacity="{Binding CardImageOpacity}" />
+                <Grid Margin="18">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -69,6 +72,7 @@
                         </ui:Button>
                     </Grid>
                 </Grid>
+              </Grid>
             </Border>
         </DataTemplate>
     </Window.Resources>
