@@ -16,9 +16,28 @@ public sealed record CardArt(string Key, string Label)
     /// <summary>People's own pictures can be anything, so they start faint.</summary>
     public const double DefaultPictureOpacity = 0.3;
 
-    /// <summary>One portrait per OS / product icon; <see cref="Key"/> is the icon's key and the file name.</summary>
+    /// <summary>One portrait per icon (machine kinds, then OS / products); <see cref="Key"/> is the icon's key and the file name.</summary>
     public static readonly IReadOnlyList<CardArt> All =
     [
+        new("kvm", "KVM (default)"),
+        new("desktop", "Desktop PC"),
+        new("tower", "Tower PC"),
+        new("allinone", "All-in-one"),
+        new("laptop", "Laptop"),
+        new("tablet", "Tablet"),
+        new("server", "Server"),
+        new("nas", "NAS / storage"),
+        new("database", "Database server"),
+        new("network", "Router / network"),
+        new("sbc", "Mini PC / board"),
+        new("media", "TV / media player"),
+        new("gaming", "Gaming PC / console"),
+        new("lab", "Lab / test machine"),
+        new("workstation", "Dev workstation"),
+        new("cloud", "Hypervisor / VM host"),
+        new("home", "Home"),
+        new("office", "Office"),
+        new("tools", "Workbench"),
         new("windows", "Windows"),
         new("apple", "macOS / Apple"),
         new("linux", "Linux"),
@@ -58,6 +77,7 @@ public sealed record CardArt(string Key, string Label)
         new("opnsense", "OPNsense"),
         new("homeassistant", "Home Assistant"),
     ];
+
     /// <summary>The value stored in Device.CardImage.</summary>
     public string Reference => Prefix + Key;
 
@@ -70,8 +90,12 @@ public sealed record CardArt(string Key, string Label)
         IsBuiltIn(reference) ? All.FirstOrDefault(a => a.Key.Equals(reference![Prefix.Length..], StringComparison.OrdinalIgnoreCase)) : null;
 
     /// <summary>The art that goes with an icon, if any.</summary>
-    public static CardArt? ForIcon(string? iconKey) =>
-        iconKey == null ? null : All.FirstOrDefault(a => a.Key == iconKey);
+    public static CardArt? ForIcon(string? iconKey)
+    {
+        // Same lookup as the icon itself: no icon means KVM, renamed keys map to their new kind.
+        var key = DeviceIcons.KindOf(iconKey).Key;
+        return All.FirstOrDefault(a => a.Key == key);
+    }
 
     /// <summary>The picture a card actually shows for a choice and icon (null: none).</summary>
     /// <remarks>Built-in art only ever goes with its own icon: an older "builtin:key" choice counts as Automatic.</remarks>

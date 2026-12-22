@@ -18,7 +18,7 @@ working across firmware updates. The native shell adds what a browser tab can't 
 - **Animated background.** The portraits slowly pan, zoom and crossfade behind the device list, faded.
   Turn it off or change its strength in Settings (gear button). It pauses while minimised and holds still
   when Windows animations are off.
-- **Card pictures.** Each OS / product icon has its own portrait, shown behind the device's card
+- **Card pictures.** Every icon (machine kind or OS / product) has its own portrait, shown behind the device's card
   automatically. Or use a picture of your own, or none, with adjustable strength.
 - **Command line and links.** Connect straight to a device by name or IP, optionally in full screen.
   A `jetkvm://` URL protocol is registered per user automatically.
@@ -101,7 +101,7 @@ dotnet test                  # unit tests
 | `src/JetKVM.Desktop/Views` | Device list, add/edit dialog, session window |
 | `tests/JetKVM.Desktop.Tests` | xUnit tests |
 | `tools/make-icon.ps1` | Regenerates `Assets/app.ico` |
-| `src/JetKVM.Desktop/Assets/CardArt` | Built-in card portraits, one per OS icon (`<icon key>.jpg`, 1200 px wide), listed in `Views/CardArt.cs` |
+| `src/JetKVM.Desktop/Assets/CardArt` | Built-in card portraits, one per icon (`<icon key>.jpg`, 1200 px wide), listed in `Views/CardArt.cs` |
 | `tools/make-os-icons.mjs` | Regenerates `Views/OsIcons.g.cs` (OS logos from Simple Icons) and `THIRD-PARTY-NOTICES.md` |
 
 ### How a session works

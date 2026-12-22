@@ -80,11 +80,12 @@ public class IconTests
     [InlineData(null, "apple", "builtin:apple")]        // Automatic picks the matching art
     [InlineData(null, "omarchy", "builtin:omarchy")]
     [InlineData("", "apple", "builtin:apple")]
-    [InlineData(null, "server", null)]                  // no art for this icon
-    [InlineData(null, null, null)]
+    [InlineData(null, "server", "builtin:server")]
+    [InlineData(null, null, "builtin:kvm")]              // no icon = KVM
     [InlineData("none", "apple", null)]                 // explicitly no picture
     [InlineData("builtin:omarchy", "apple", "builtin:apple")]  // art can't be moved to another OS
-    [InlineData("builtin:omarchy", "server", null)]
+    [InlineData("builtin:omarchy", "server", "builtin:server")]
+    [InlineData(null, "mac", "builtin:allinone")]        // old key
     [InlineData(@"C:\p\me.png", "apple", @"C:\p\me.png")]
     public void CardArt_ResolvesAutomaticNoneAndExplicit(string? choice, string? icon, string? shown) =>
         Assert.Equal(shown, CardArt.Resolve(choice, icon));
@@ -98,8 +99,9 @@ public class IconTests
         Assert.Equal(expected, CardArt.Opacity(picture, chosen));
 
     [Fact]
-    public void EveryOsLogoHasArt_AndEveryArtIsForARealIcon()
+    public void EveryIconHasArt_AndEveryArtIsForARealIcon()
     {
+        foreach (var kind in DeviceIcons.Kinds) Assert.NotNull(CardArt.ForIcon(kind.Key));
         foreach (var os in OsIcons.All) Assert.NotNull(CardArt.ForIcon(os.Key));
         foreach (var art in CardArt.All) Assert.Equal(art.Key, DeviceIcons.KindOf(art.Key).Key);
     }

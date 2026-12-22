@@ -34,7 +34,7 @@
                             <TextBlock Text="Animated background art" FontWeight="SemiBold" />
                             <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" FontSize="12"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                       Text="The platform portraits drift and zoom slowly behind the device list." />
+                                       Text="The card portraits drift, zoom and crossfade slowly behind the device list." />
                         </StackPanel>
                         <ui:ToggleSwitch x:Name="BackgroundToggle" HorizontalAlignment="Right" VerticalAlignment="Center"
                                          Checked="OnBackgroundToggled" Unchecked="OnBackgroundToggled" />
