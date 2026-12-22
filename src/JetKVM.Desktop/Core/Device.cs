@@ -39,13 +39,17 @@ public sealed class Device
     /// <summary>Icon tile colour key (see DeviceIcons). Null is Automatic: a logo's own colour, else blue.</summary>
     public string? IconColor { get; set; }
 
-    /// <summary>A picture shown faded behind the device's card: full path of a copy in the app's data folder.</summary>
+    /// <summary>
+    /// The picture shown faded behind the device's card: a copy in the app's data folder,
+    /// "builtin:key" for bundled art, "none", or null for Automatic (bundled art matching the icon).
+    /// </summary>
     public string? CardImage { get; set; }
 
-    /// <summary>How strongly the card picture shows, 0.05–1.</summary>
-    public double CardImageOpacity { get; set; } = DefaultCardImageOpacity;
+    /// <summary>How strongly the card picture shows, 0.05–1; null for the default.</summary>
+    public double? CardImageOpacity { get; set; }
 
-    public const double DefaultCardImageOpacity = 0.3;
+    /// <summary>Stored in <see cref="CardImage"/> to show no picture, even if the icon has matching art.</summary>
+    public const string NoCardImage = "none";
 
     public DateTime? LastConnected { get; set; }
 

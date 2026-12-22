@@ -75,4 +75,24 @@ public class IconTests
     [Fact]
     public void BuiltInArt_IsNeverDeletedAsAnOwnedPicture() =>
         Assert.False(JetKVM.Desktop.Core.CardPictures.IsOwned("builtin:macos"));
+
+    [Theory]
+    [InlineData(null, "apple", "builtin:macos")]        // Automatic picks the matching art
+    [InlineData(null, "omarchy", "builtin:omarchy")]
+    [InlineData("", "apple", "builtin:macos")]
+    [InlineData(null, "server", null)]                  // no art for this icon
+    [InlineData(null, null, null)]
+    [InlineData("none", "apple", null)]                 // explicitly no picture
+    [InlineData("builtin:omarchy", "apple", "builtin:omarchy")] // explicit choice wins
+    [InlineData(@"C:\p\me.png", "apple", @"C:\p\me.png")]
+    public void CardArt_ResolvesAutomaticNoneAndExplicit(string? choice, string? icon, string? shown) =>
+        Assert.Equal(shown, CardArt.Resolve(choice, icon));
+
+    [Theory]
+    [InlineData("builtin:macos", null, CardArt.DefaultArtOpacity)]
+    [InlineData(@"C:\p\me.png", null, CardArt.DefaultPictureOpacity)]
+    [InlineData("builtin:macos", 0.25, 0.25)]
+    [InlineData(@"C:\p\me.png", 0.0, CardArt.DefaultPictureOpacity)] // out of range: default
+    public void CardArt_OpacityDefaultsByKind(string picture, double? chosen, double expected) =>
+        Assert.Equal(expected, CardArt.Opacity(picture, chosen));
 }

@@ -112,9 +112,9 @@
                     </Border>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="8,0,0,0" VerticalAlignment="Center">
                         <ui:Button x:Name="ArtButton" Icon="{ui:SymbolIcon Sparkle24}" Margin="0,0,6,0"
-                                   ToolTip="Use built-in card art" Click="OnArtClick" />
+                                   ToolTip="Built-in card art. Automatic uses the art that matches the icon." Click="OnArtClick" />
                         <ui:Button Icon="{ui:SymbolIcon ImageAdd24}" ToolTip="Choose a picture to show faded behind this device's card" Click="OnPictureClick" />
-                        <ui:Button x:Name="ClearPictureButton" Icon="{ui:SymbolIcon ImageOff24}" Margin="6,0,0,0" ToolTip="Remove the picture" Click="OnClearPictureClick" />
+                        <ui:Button x:Name="ClearPictureButton" Icon="{ui:SymbolIcon ImageOff24}" Margin="6,0,0,0" ToolTip="Show no picture" Click="OnClearPictureClick" />
                     </StackPanel>
                 </Grid>
                 <Grid x:Name="FadePanel" Margin="0,8,0,0">

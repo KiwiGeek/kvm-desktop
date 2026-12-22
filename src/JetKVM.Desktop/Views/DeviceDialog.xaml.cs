@@ -13,7 +13,9 @@ public partial class DeviceDialog : FluentWindow
     private readonly Device _device;
     private bool _busy;
     private string? _lastFailedKey;
-    private string? _cardImage;
+    private string? _cardImage;      // the choice: null = Automatic, "none", a picture or built-in art
+    private double? _cardOpacity;    // null until the slider is moved: default for the picture's kind
+    private bool _settingSlider;
     private readonly List<string> _imported = [];
 
     private sealed record DisplayChoice(string? Spec, string Label);
@@ -176,7 +178,7 @@ public partial class DeviceDialog : FluentWindow
             _device.FullscreenDisplay = (DisplayCombo.SelectedItem as DisplayChoice)?.Spec;
             _device.Icon = SelectedIconKey();
             _device.IconColor = SelectedColorKey();
-            _device.CardImageOpacity = Math.Round(FadeSlider.Value, 2);
+            _device.CardImageOpacity = _cardOpacity is { } o ? Math.Round(o, 2) : null;
             if (_device.CardImage != _cardImage)
             {
                 CardPictures.Delete(_device.CardImage);
@@ -207,7 +209,7 @@ public partial class DeviceDialog : FluentWindow
             ((RadioButton)SwatchPanel.Children[0]).IsChecked = true;
 
         _cardImage = _device.CardImage;
-        FadeSlider.Value = _device.CardImageOpacity is > 0 and <= 1 ? _device.CardImageOpacity : Device.DefaultCardImageOpacity;
+        _cardOpacity = _device.CardImageOpacity is > 0 and <= 1 ? _device.CardImageOpacity : null;
         UpdateIconPreview();
         UpdateCardPreview();
     }
@@ -243,28 +245,44 @@ public partial class DeviceDialog : FluentWindow
 
     private void OnIconChoiceChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (SwatchPanel != null) UpdateIconPreview();
+        if (SwatchPanel == null) return;
+        UpdateIconPreview();
+        UpdateCardPreview(); // Automatic art follows the icon
     }
 
     // ------------------------------------------------------------------ card picture
 
     private void UpdateCardPreview()
     {
-        var image = DeviceIcons.LoadImage(_cardImage, 600);
+        if (CardPreviewImage == null) return;
+        var shown = CardArt.Resolve(_cardImage, SelectedIconKey());
+        var image = DeviceIcons.LoadImage(shown, 600);
         CardPreviewImage.Background = image == null ? null : new System.Windows.Media.ImageBrush(image)
         {
             Stretch = System.Windows.Media.Stretch.UniformToFill,
         };
+        _settingSlider = true;
+        FadeSlider.Value = CardArt.Opacity(shown, _cardOpacity);
+        _settingSlider = false;
         CardPreviewImage.Opacity = FadeSlider.Value;
-        CardPreviewText.Visibility = image == null ? Visibility.Visible : Visibility.Collapsed;
+
+        CardPreviewText.Text = (_cardImage, image) switch
+        {
+            (null, not null) => $"Automatic: {CardArt.Find(shown)?.Label} art",
+            (null, null) => "Automatic: no built-in art for this icon",
+            (_, null) => "No picture",
+            _ => "",
+        };
+        CardPreviewText.Visibility = CardPreviewText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         ClearPictureButton.Visibility = FadePanel.Visibility = image == null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void OnFadeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (CardPreviewImage != null) CardPreviewImage.Opacity = e.NewValue;
+        if (CardPreviewImage == null) return;
+        CardPreviewImage.Opacity = e.NewValue;
+        if (!_settingSlider) _cardOpacity = e.NewValue;
     }
-
     private void OnPictureClick(object sender, RoutedEventArgs e)
     {
         var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Choose a picture for this device's card", Filter = CardPictures.DialogFilter };
@@ -290,36 +308,37 @@ public partial class DeviceDialog : FluentWindow
     private void OnArtClick(object sender, RoutedEventArgs e)
     {
         var menu = new ContextMenu { PlacementTarget = ArtButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-        foreach (var art in CardArt.All)
-        {
-            var item = new System.Windows.Controls.MenuItem
-            {
-                Header = art.Label,
-                IsCheckable = true,
-                IsChecked = _cardImage == art.Reference,
-                Icon = new System.Windows.Controls.Image
-                {
-                    Source = DeviceIcons.LoadImage(art.Reference, 160),
-                    Width = 64,
-                    Height = 34,
-                    Stretch = System.Windows.Media.Stretch.UniformToFill,
-                },
-            };
-            item.Click += (_, _) =>
-            {
-                _cardImage = art.Reference;
-                // The art is drawn for card backgrounds (dark on the left), so it can show strongly.
-                FadeSlider.Value = Math.Max(FadeSlider.Value, 0.6);
-                UpdateCardPreview();
-            };
-            menu.Items.Add(item);
-        }
+        menu.Items.Add(ArtMenuItem("Automatic (art matching the icon)", null, null));
+        foreach (var art in CardArt.All) menu.Items.Add(ArtMenuItem(art.Label, art.Reference, DeviceIcons.LoadImage(art.Reference, 160)));
         menu.IsOpen = true;
+    }
+
+    private System.Windows.Controls.MenuItem ArtMenuItem(string label, string? reference, System.Windows.Media.ImageSource? thumb)
+    {
+        var item = new System.Windows.Controls.MenuItem
+        {
+            Header = label,
+            IsCheckable = true,
+            IsChecked = _cardImage == reference,
+            Icon = thumb == null ? null : new System.Windows.Controls.Image
+            {
+                Source = thumb,
+                Width = 64,
+                Height = 34,
+                Stretch = System.Windows.Media.Stretch.UniformToFill,
+            },
+        };
+        item.Click += (_, _) =>
+        {
+            _cardImage = reference;
+            UpdateCardPreview();
+        };
+        return item;
     }
 
     private void OnClearPictureClick(object sender, RoutedEventArgs e)
     {
-        _cardImage = null;
+        _cardImage = Device.NoCardImage;
         UpdateCardPreview();
     }
 
