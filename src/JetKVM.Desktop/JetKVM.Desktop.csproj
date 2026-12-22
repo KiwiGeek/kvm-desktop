@@ -21,6 +21,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Web\bridge.js" LogicalName="JetKVM.Desktop.Web.bridge.js" />
     <Resource Include="Assets\app.ico" />
+    <Resource Include="Assets\CardArt\*.jpg" />
   </ItemGroup>
 
   <ItemGroup>

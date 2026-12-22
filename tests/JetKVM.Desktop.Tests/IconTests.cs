@@ -1,3 +1,4 @@
+using System.IO;
 using JetKVM.Desktop.Views;
 
 namespace JetKVM.Desktop.Tests;
@@ -53,4 +54,25 @@ public class IconTests
         Assert.Equal(2, tower!.Length);
         Assert.Equal(char.ConvertFromUtf32((int)Wpf.Ui.Controls.SymbolRegular.Server24), server);
     }
+
+    [Theory]
+    [InlineData("builtin:macos", "macos")]
+    [InlineData("BUILTIN:Omarchy", "omarchy")]
+    [InlineData("builtin:nope", null)]
+    [InlineData(@"C:\pics\a.png", null)]
+    [InlineData(null, null)]
+    public void CardArt_FindsBuiltInReferences(string? reference, string? key) =>
+        Assert.Equal(key, CardArt.Find(reference)?.Key);
+
+    [Fact]
+    public void CardArt_EveryEntryHasAnAsset()
+    {
+        var dir = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "JetKVM.Desktop", "Assets", "CardArt");
+        foreach (var art in CardArt.All)
+            Assert.True(File.Exists(Path.Combine(dir, art.Key + ".jpg")), art.Key);
+    }
+
+    [Fact]
+    public void BuiltInArt_IsNeverDeletedAsAnOwnedPicture() =>
+        Assert.False(JetKVM.Desktop.Core.CardPictures.IsOwned("builtin:macos"));
 }

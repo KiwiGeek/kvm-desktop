@@ -32,7 +32,8 @@ public static class CardPictures
 
     public static bool IsOwned(string? path)
     {
-        if (string.IsNullOrEmpty(path)) return false;
+        // "builtin:..." pictures ship with the app and are never deleted.
+        if (string.IsNullOrEmpty(path) || path.StartsWith("builtin:", StringComparison.OrdinalIgnoreCase)) return false;
         var dir = Path.GetFullPath(AppPaths.PicturesDirectory).TrimEnd('\\') + "\\";
         return Path.GetFullPath(path).StartsWith(dir, StringComparison.OrdinalIgnoreCase);
     }

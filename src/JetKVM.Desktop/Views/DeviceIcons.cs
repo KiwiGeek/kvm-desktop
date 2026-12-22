@@ -118,10 +118,17 @@ public static class DeviceIcons
         return light ? new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x1A)) : Brushes.White;
     }
 
-    /// <summary>Loads a picture without locking the file; null if it's missing or unreadable.</summary>
+    /// <summary>
+    /// Loads a picture without locking the file: a file path, or "builtin:key" for card art bundled
+    /// with the app. Null if it's missing or unreadable.
+    /// </summary>
     public static ImageSource? LoadImage(string? path, int decodeWidth = 128)
     {
-        if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+        if (string.IsNullOrEmpty(path)) return null;
+        Uri uri;
+        if (CardArt.Find(path) is { } art) uri = art.Uri;
+        else if (CardArt.IsBuiltIn(path) || !File.Exists(path)) return null;
+        else uri = new Uri(path);
         try
         {
             var bmp = new BitmapImage();
@@ -129,7 +136,7 @@ public static class DeviceIcons
             bmp.CacheOption = BitmapCacheOption.OnLoad;
             bmp.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
             bmp.DecodePixelWidth = decodeWidth;
-            bmp.UriSource = new Uri(path);
+            bmp.UriSource = uri;
             bmp.EndInit();
             bmp.Freeze();
             return bmp;

@@ -287,6 +287,36 @@ public partial class DeviceDialog : FluentWindow
         }
     }
 
+    private void OnArtClick(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = ArtButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var art in CardArt.All)
+        {
+            var item = new System.Windows.Controls.MenuItem
+            {
+                Header = art.Label,
+                IsCheckable = true,
+                IsChecked = _cardImage == art.Reference,
+                Icon = new System.Windows.Controls.Image
+                {
+                    Source = DeviceIcons.LoadImage(art.Reference, 160),
+                    Width = 64,
+                    Height = 34,
+                    Stretch = System.Windows.Media.Stretch.UniformToFill,
+                },
+            };
+            item.Click += (_, _) =>
+            {
+                _cardImage = art.Reference;
+                // The art is drawn for card backgrounds (dark on the left), so it can show strongly.
+                FadeSlider.Value = Math.Max(FadeSlider.Value, 0.6);
+                UpdateCardPreview();
+            };
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
+    }
+
     private void OnClearPictureClick(object sender, RoutedEventArgs e)
     {
         _cardImage = null;
