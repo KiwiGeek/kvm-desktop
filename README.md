@@ -15,6 +15,9 @@ working across firmware updates. The native shell adds what a browser tab can't 
   as Ubuntu, Arch and Omarchy, the BSDs, Proxmox, TrueNAS, Unraid, Raspberry Pi and more). Pick a
   tile colour, or leave it on Automatic to use the logo's own colour. The icon appears on the
   device card, the session toolbar and the taskbar.
+- **Animated background.** The portraits slowly pan, zoom and crossfade behind the device list, faded.
+  Turn it off or change its strength in Settings (gear button). It pauses while minimised and holds still
+  when Windows animations are off.
 - **Card pictures.** Each OS / product icon has its own portrait, shown behind the device's card
   automatically. Or use a picture of your own, or none, with adjustable strength.
 - **Command line and links.** Connect straight to a device by name or IP, optionally in full screen.

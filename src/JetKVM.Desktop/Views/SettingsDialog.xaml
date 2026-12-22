@@ -1,0 +1,63 @@
+<ui:FluentWindow x:Class="JetKVM.Desktop.Views.SettingsDialog"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 Title="Settings"
+                 Width="460"
+                 SizeToContent="Height"
+                 ResizeMode="NoResize"
+                 WindowStartupLocation="CenterOwner"
+                 ExtendsContentIntoTitleBar="True"
+                 WindowBackdropType="Mica"
+                 ShowInTaskbar="False"
+                 Icon="/Assets/app.ico">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ui:TitleBar Title="Settings" ShowMaximize="False" ShowMinimize="False" />
+
+        <StackPanel Grid.Row="1" Margin="24,8,24,20">
+            <TextBlock Text="Settings" FontSize="22" FontWeight="SemiBold" />
+            <TextBlock Margin="0,4,0,16" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                       Text="Changes apply straight away." />
+
+            <Border Padding="16" CornerRadius="8" BorderThickness="1"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                <StackPanel>
+                    <Grid>
+                        <StackPanel Margin="0,0,70,0">
+                            <TextBlock Text="Animated background art" FontWeight="SemiBold" />
+                            <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="The platform portraits drift and zoom slowly behind the device list." />
+                        </StackPanel>
+                        <ui:ToggleSwitch x:Name="BackgroundToggle" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                         Checked="OnBackgroundToggled" Unchecked="OnBackgroundToggled" />
+                    </Grid>
+                    <Grid x:Name="StrengthRow" Margin="0,14,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Strength" VerticalAlignment="Center" Margin="0,0,12,0"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <Slider x:Name="StrengthSlider" Grid.Column="1" Minimum="0.05" Maximum="0.6"
+                                SmallChange="0.05" LargeChange="0.1" VerticalAlignment="Center"
+                                ValueChanged="OnStrengthChanged" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+
+        <Border Grid.Row="2" Padding="24,16" Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+            <ui:Button Content="Close" HorizontalAlignment="Right" MinWidth="96" IsDefault="True" IsCancel="True"
+                       Click="OnCloseClick" />
+        </Border>
+    </Grid>
+</ui:FluentWindow>

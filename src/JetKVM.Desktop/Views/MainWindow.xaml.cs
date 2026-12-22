@@ -26,12 +26,34 @@ public partial class MainWindow : FluentWindow
         DeviceStore.Default.Changed += OnStoreChanged;
         _probeTimer.Tick += (_, _) => _ = ProbeAllAsync(showChecking: false);
         _probeTimer.Start();
+        AppSettings.Changed += OnSettingsChanged;
+        Loaded += (_, _) => ApplyBackground();
+        StateChanged += (_, _) =>
+        {
+            // No point animating a minimised window.
+            if (WindowState == WindowState.Minimized) ArtBackground.Pause();
+            else ArtBackground.Resume();
+        };
         Closed += (_, _) =>
         {
             _probeTimer.Stop();
+            ArtBackground.Stop();
             DeviceStore.Default.Changed -= OnStoreChanged;
+            AppSettings.Changed -= OnSettingsChanged;
         };
     }
+
+    private void OnSettingsChanged(object? sender, EventArgs e) => ApplyBackground();
+
+    private void ApplyBackground()
+    {
+        var s = AppSettings.Current;
+        ArtBackground.Opacity = s.ClampedStrength;
+        if (s.BackgroundArt) ArtBackground.Start();
+        else ArtBackground.Stop();
+    }
+
+    private void OnSettingsClick(object sender, RoutedEventArgs e) => new SettingsDialog { Owner = this }.ShowDialog();
 
     private void OnStoreChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(Reload);
 
