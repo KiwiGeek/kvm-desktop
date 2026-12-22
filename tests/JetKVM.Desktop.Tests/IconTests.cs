@@ -35,4 +35,22 @@ public class IconTests
         Assert.Equal("ubuntu", DeviceIcons.KindOf("ubuntu").Key);
         Assert.Equal("allinone", DeviceIcons.KindOf("mac").Key); // old key still works
     }
+
+    [Fact]
+    public void FluentGlyph_KeepsSymbolsAboveFFFFWhole()
+    {
+        // WPF-UI's SymbolIcon truncates these to half a surrogate pair (blank/garbled icon).
+        string? tower = null, server = null;
+        var t = new Thread(() =>
+        {
+            tower = new FluentGlyph { Symbol = Wpf.Ui.Controls.SymbolRegular.DesktopTower24 }.Text;
+            server = new FluentGlyph { Symbol = Wpf.Ui.Controls.SymbolRegular.Server24 }.Text;
+        });
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        t.Join();
+        Assert.Equal(0xF011B, char.ConvertToUtf32(tower!, 0));
+        Assert.Equal(2, tower!.Length);
+        Assert.Equal(char.ConvertFromUtf32((int)Wpf.Ui.Controls.SymbolRegular.Server24), server);
+    }
 }

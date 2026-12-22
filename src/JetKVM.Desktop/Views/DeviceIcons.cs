@@ -170,6 +170,32 @@ public static class DeviceIcons
     private static Color C(int rgb) => Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
 }
 
+/// <summary>
+/// A Fluent System Icons glyph. Unlike WPF-UI's SymbolIcon this handles symbols above U+FFFF
+/// (e.g. DesktopTower24, HardDrive24), which SymbolIcon cuts to half a surrogate pair.
+/// </summary>
+public sealed class FluentGlyph : System.Windows.Controls.TextBlock
+{
+    public static readonly DependencyProperty SymbolProperty = DependencyProperty.Register(
+        nameof(Symbol), typeof(SymbolRegular), typeof(FluentGlyph),
+        new PropertyMetadata(SymbolRegular.Empty, (d, e) => ((FluentGlyph)d).Update()));
+
+    public FluentGlyph()
+    {
+        SetResourceReference(FontFamilyProperty, "FluentSystemIcons");
+        TextAlignment = TextAlignment.Center;
+        LineHeight = double.NaN;
+    }
+
+    public SymbolRegular Symbol
+    {
+        get => (SymbolRegular)GetValue(SymbolProperty);
+        set => SetValue(SymbolProperty, value);
+    }
+
+    private void Update() => Text = Symbol == SymbolRegular.Empty ? "" : char.ConvertFromUtf32((int)Symbol);
+}
+
 /// <summary>A rounded tile with the device's icon on its colour.</summary>
 public sealed class DeviceIconView : Border
 {
@@ -216,7 +242,7 @@ public sealed class DeviceIconView : Border
         }
         else
         {
-            Child = new SymbolIcon
+            Child = new FluentGlyph
             {
                 Symbol = kind.Symbol,
                 FontSize = Math.Round(size * 0.5),

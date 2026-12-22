@@ -71,7 +71,7 @@
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal">
                                         <Grid Width="18" Height="18">
-                                            <ui:SymbolIcon Symbol="{Binding Symbol}" FontSize="18" Visibility="{Binding SymbolVisibility}" />
+                                            <local:FluentGlyph Symbol="{Binding Symbol}" FontSize="18" Visibility="{Binding SymbolVisibility}" />
                                             <Path Data="{Binding Logo}" Stretch="Uniform" Visibility="{Binding LogoVisibility}"
                                                   Fill="{DynamicResource TextFillColorPrimaryBrush}" />
                                         </Grid>
