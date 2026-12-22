@@ -5,6 +5,8 @@ It's written in C#/WPF with a Fluent (Mica) UI. The remote screen is the JetKVM'
 running inside WebView2, so video, audio and HID behave exactly as the device intends and keep
 working across firmware updates. The native shell adds what a browser tab can't do.
 
+Unofficial: not affiliated with or endorsed by JetKVM. Product names and logos belong to their owners.
+
 ## Features
 
 - **Device list.** Add JetKVMs by IP address or host name with their local password (encrypted
@@ -124,3 +126,8 @@ Set `JETKVM_DEVTOOLS_PORT=9222` before starting the app to expose the Chrome Dev
 log, icons) for testing. Logs are written to
 `%LOCALAPPDATA%\JetKVMDesktop\jetkvm.log`. The device list lives in
 `%LOCALAPPDATA%\JetKVMDesktop\devices.json`.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Bundled OS and product logos keep their own licences and trademarks;
+see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

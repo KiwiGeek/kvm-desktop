@@ -13,7 +13,7 @@ public class LaunchOptionsTests
     }
 
     [Theory]
-    [InlineData(new[] { "10.10.35.106" }, "10.10.35.106", false)]
+    [InlineData(new[] { "192.168.1.50" }, "192.168.1.50", false)]
     [InlineData(new[] { "--connect", "Lab server" }, "Lab server", false)]
     [InlineData(new[] { "-c", "kvm", "-f" }, "kvm", true)]
     [InlineData(new[] { "--fullscreen", "--connect=kvm.lan" }, "kvm.lan", true)]
@@ -27,8 +27,8 @@ public class LaunchOptionsTests
     }
 
     [Theory]
-    [InlineData("jetkvm://10.10.35.106", "10.10.35.106", false)]
-    [InlineData("jetkvm://10.10.35.106/", "10.10.35.106", false)]
+    [InlineData("jetkvm://192.168.1.50", "192.168.1.50", false)]
+    [InlineData("jetkvm://192.168.1.50/", "192.168.1.50", false)]
     [InlineData("jetkvm://Lab%20Server/?fullscreen=1", "Lab Server", true)]
     [InlineData("JETKVM://kvm?fs=true", "kvm", true)]
     [InlineData("jetkvm:kvm?fullscreen=0", "kvm", false)]

@@ -6,8 +6,8 @@ namespace JetKVM.Desktop.Tests;
 public class DeviceTests
 {
     [Theory]
-    [InlineData("10.10.35.106", "10.10.35.106", "http://10.10.35.106/")]
-    [InlineData(" 10.10.35.106/ ", "10.10.35.106", "http://10.10.35.106/")]
+    [InlineData("192.168.1.50", "192.168.1.50", "http://192.168.1.50/")]
+    [InlineData(" 192.168.1.50/ ", "192.168.1.50", "http://192.168.1.50/")]
     [InlineData("kvm.lan:8080", "kvm.lan:8080", "http://kvm.lan:8080/")]
     [InlineData("https://kvm.lan/", "https://kvm.lan", "https://kvm.lan/")]
     [InlineData("http://10.0.0.5:80", "http://10.0.0.5", "http://10.0.0.5/")]
@@ -49,18 +49,18 @@ public class DeviceTests
         try
         {
             var store = new DeviceStore(path);
-            var a = new Device { Name = "Lab", Host = "10.10.35.106" };
+            var a = new Device { Name = "Lab", Host = "192.168.1.50" };
             var b = new Device { Name = "Rack 2", Host = "https://kvm2.lan:8443" };
             store.Upsert(a);
             store.Upsert(b);
 
             Assert.Equal(a.Id, store.Find("lab")?.Id);
-            Assert.Equal(a.Id, store.Find("10.10.35.106")?.Id);
-            Assert.Equal(a.Id, store.Find("http://10.10.35.106/")?.Id);
+            Assert.Equal(a.Id, store.Find("192.168.1.50")?.Id);
+            Assert.Equal(a.Id, store.Find("http://192.168.1.50/")?.Id);
             Assert.Equal(b.Id, store.Find("RACK 2")?.Id);
             Assert.Equal(b.Id, store.Find("kvm2.lan:8443")?.Id);
             Assert.Equal(b.Id, store.Find(b.Id.ToString())?.Id);
-            Assert.Null(store.Find("10.10.35.107"));
+            Assert.Null(store.Find("192.168.1.51"));
 
             a.Name = "Lab A";
             store.Upsert(a);
