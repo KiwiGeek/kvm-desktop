@@ -1,0 +1,78 @@
+using System.Text.Json.Serialization;
+
+namespace JetKVM.Desktop.Core;
+
+/// <summary>A JetKVM saved by the user.</summary>
+public sealed class Device
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public string Name { get; set; } = "";
+
+    /// <summary>IP address or host name, optionally with scheme and/or port (e.g. https://10.0.0.5:8443).</summary>
+    public string Host { get; set; } = "";
+
+    /// <summary>The device's local password, DPAPI-encrypted for the current Windows user (base64).</summary>
+    public string? ProtectedPassword { get; set; }
+
+    /// <summary>Play the target computer's audio on this PC.</summary>
+    public bool AudioEnabled { get; set; } = true;
+
+    /// <summary>Send Windows/system shortcuts (Win, Alt+Tab, ...) to the target instead of this PC.</summary>
+    public bool CaptureSystemKeys { get; set; } = true;
+
+    /// <summary>Open the session in full screen.</summary>
+    public bool StartFullscreen { get; set; }
+
+    public DateTime? LastConnected { get; set; }
+
+    [JsonIgnore]
+    public Uri BaseUri => BuildBaseUri(Host);
+
+    [JsonIgnore]
+    public string DisplayName => string.IsNullOrWhiteSpace(Name) ? Host : Name;
+
+    public string? GetPassword() => Secrets.Unprotect(ProtectedPassword);
+
+    public void SetPassword(string? password) =>
+        ProtectedPassword = string.IsNullOrEmpty(password) ? null : Secrets.Protect(password);
+
+    public Device Clone() => (Device)MemberwiseClone();
+
+    /// <summary>Normalises user input ("10.0.0.5", "kvm.lan:8080", "https://kvm") into a base URI.</summary>
+    public static Uri BuildBaseUri(string host)
+    {
+        var h = (host ?? "").Trim();
+        if (!h.Contains("://", StringComparison.Ordinal)) h = "http://" + h;
+        var uri = new Uri(h, UriKind.Absolute);
+        return new UriBuilder(uri.Scheme, uri.Host, uri.IsDefaultPort ? -1 : uri.Port).Uri;
+    }
+
+    public static bool TryNormalizeHost(string input, out string normalized, out string? error)
+    {
+        normalized = "";
+        error = null;
+        var h = (input ?? "").Trim().TrimEnd('/');
+        if (h.Length == 0 || h.EndsWith(':'))
+        {
+            error = "Enter the device's IP address or host name.";
+            return false;
+        }
+        try
+        {
+            var uri = BuildBaseUri(h);
+            if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+            {
+                error = "Only http:// and https:// addresses are supported.";
+                return false;
+            }
+            normalized = h.Contains("://", StringComparison.Ordinal) ? uri.GetLeftPart(UriPartial.Authority) : uri.Authority;
+            return true;
+        }
+        catch (UriFormatException)
+        {
+            error = "That doesn't look like a valid IP address or host name.";
+            return false;
+        }
+    }
+}

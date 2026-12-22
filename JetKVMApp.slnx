@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/JetKVM.Desktop/JetKVM.Desktop.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/JetKVM.Desktop.Tests/JetKVM.Desktop.Tests.csproj" />
+  </Folder>
+</Solution>
