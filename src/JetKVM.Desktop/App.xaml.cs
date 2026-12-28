@@ -100,7 +100,7 @@ public partial class App : Application
     {
         window.Closed += (_, _) =>
         {
-            var anyLeft = Current.Windows.Cast<Window>().Any(w => w != window && w is Views.MainWindow or SessionWindow);
+            var anyLeft = Current.Windows.Cast<Window>().Any(w => w != window && w is Views.MainWindow or SessionWindow or NativeSessionWindow);
             if (!anyLeft) Current.Shutdown();
         };
     }
