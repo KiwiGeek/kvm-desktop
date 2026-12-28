@@ -33,9 +33,13 @@ public class NativeSpikeTests
     public void MapsPhysicalKeysToHidUsages()
     {
         Assert.Equal("KeyA", HidProtocol.CodeFromKey(System.Windows.Input.Key.A, System.Windows.Input.Key.None));
+        Assert.Equal("MetaLeft", HidProtocol.CodeFromKey(System.Windows.Input.Key.LWin, System.Windows.Input.Key.None));
+        Assert.Equal("Delete", HidProtocol.CodeFromKey(System.Windows.Input.Key.Delete, System.Windows.Input.Key.None));
         Assert.Equal(0x04, HidProtocol.Keys["KeyA"]);
         Assert.Equal(0x28, HidProtocol.Keys["Enter"]);
         Assert.Equal(0x3D, HidProtocol.Keys["F4"]);
+        Assert.Equal(0x4C, HidProtocol.Keys["Delete"]);
+        Assert.Equal(0x08, HidProtocol.Modifiers["MetaLeft"]);
     }
 
     [Fact]

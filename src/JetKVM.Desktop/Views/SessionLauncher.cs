@@ -33,15 +33,15 @@ public static class SessionLauncher
     public static void Open(Device device, bool fullscreen, string? display = null)
     {
         // Re-use an open session to the same device instead of fighting over the single WebRTC slot.
-        // Spike: native WebRTC session, always windowed so Close / Alt+F4 stay available.
         var existingNative = Application.Current.Windows.OfType<NativeSessionWindow>().FirstOrDefault(w => w.Device.Id == device.Id);
         if (existingNative != null)
         {
+            if (display != null) existingNative.UseDisplay(display, moveNow: true);
             if (existingNative.WindowState == WindowState.Minimized) existingNative.WindowState = WindowState.Normal;
             existingNative.Activate();
             return;
         }
-        var native = new NativeSessionWindow(device);
+        var native = new NativeSessionWindow(device, fullscreen, display);
         App.Track(native);
         native.Show();
     }

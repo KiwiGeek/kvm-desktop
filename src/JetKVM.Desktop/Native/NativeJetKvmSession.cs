@@ -111,6 +111,16 @@ internal sealed class NativeJetKvmSession : IDisposable
         }
     }
 
+    public void SendCtrlAltDel()
+    {
+        SendKey("ControlLeft", press: true);
+        SendKey("AltLeft", press: true);
+        SendKey("Delete", press: true);
+        SendKey("Delete", press: false);
+        SendKey("AltLeft", press: false);
+        SendKey("ControlLeft", press: false);
+    }
+
     public void SendKey(string code, bool press)
     {
         if (HidProtocol.Modifiers.TryGetValue(code, out var mod))
