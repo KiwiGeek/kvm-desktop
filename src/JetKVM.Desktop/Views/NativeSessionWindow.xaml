@@ -84,7 +84,11 @@
                     <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon Copy24}" Click="OnCopyClick"
                                ToolTip="Copy the target's clipboard to this PC (Ctrl+Shift+C) — needs JetKVM OS Services on the target" />
                     <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon ArrowUpload24}" Click="OnSendFilesClick"
-                               ToolTip="Send files to the target — needs JetKVM OS Services. You can also drag files onto the screen." />
+                               AutomationProperties.Name="Send files"
+                               ToolTip="Send files to the target's Downloads folder. This official path is one way. You can also drag files onto the screen." />
+                    <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon ArrowDownload24}" Click="OnReceiveFilesClick"
+                               AutomationProperties.Name="Receive files"
+                               ToolTip="Copy files from the target to this PC through the OS Services terminal" />
                     <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon Storage24}" Click="OnVirtualMediaClick"
                                ToolTip="Virtual media: upload an image or file and mount it on the target as a USB drive" />
                     <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon WindowConsole20}" Click="OnTerminalClick"
@@ -160,7 +164,10 @@
                     <TextBlock x:Name="BarTitle" Margin="6,0,10,0" FontWeight="SemiBold" VerticalAlignment="Center" />
                     <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon ClipboardPaste24}" Click="OnPasteClick" ToolTip="Paste this PC's clipboard on the target" />
                     <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon Copy24}" Click="OnCopyClick" ToolTip="Copy the target's clipboard to this PC" />
-                    <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon ArrowUpload24}" Click="OnSendFilesClick" ToolTip="Send files to the target" />
+                    <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon ArrowUpload24}" Click="OnSendFilesClick" ToolTip="Send files to the target's Downloads folder. This official path is one way." />
+                    <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon ArrowDownload24}" Click="OnReceiveFilesClick"
+                               AutomationProperties.Name="Receive files"
+                               ToolTip="Copy files from the target to this PC through the OS Services terminal" />
                     <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon Storage24}" Click="OnVirtualMediaClick" ToolTip="Virtual media" />
                     <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon WindowConsole20}" Click="OnTerminalClick" ToolTip="OS Services terminal" />
                     <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon KeyCommand24}" Click="OnCtrlAltDelClick" ToolTip="Send Ctrl+Alt+Del" />

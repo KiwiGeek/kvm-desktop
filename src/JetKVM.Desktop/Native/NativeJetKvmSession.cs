@@ -36,9 +36,8 @@ internal sealed class NativeJetKvmSession : IDisposable
     private RTCDataChannel? _hid;
     private RTCDataChannel? _hidOrdered;
     private RTCDataChannel? _rpcChannel;
-    private RTCDataChannel? _guestTerminal;
+    private GuestTerminalLink? _guestTerminal;
     private JetRpc? _rpc;
-    private string? _guestTerminalCloseReason;
     private CookieContainer? _authCookies;
     private CancellationTokenSource? _cts;
     private Timer? _keepAlive;
@@ -1506,72 +1505,58 @@ internal sealed class NativeJetKvmSession : IDisposable
             throw new InvalidOperationException("Terminal access is off. Turn it on in OS Services settings.");
 
         CloseGuestTerminal();
-        _guestTerminalCloseReason = null;
-        var channel = await _pc.createDataChannel(GuestTerminal.ChannelLabel, null).ConfigureAwait(false);
-        _guestTerminal = channel;
-        var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (channel.readyState == RTCDataChannelState.open) opened.TrySetResult();
-        channel.onopen += () => opened.TrySetResult();
-        channel.onmessage += (_, protocol, data) =>
+        var link = new GuestTerminalLink();
+        _guestTerminal = link;
+        link.Output += data =>
         {
-            if (protocol == DataChannelPayloadProtocols.WebRTC_String ||
-                protocol == DataChannelPayloadProtocols.WebRTC_String_Empty)
-            {
-                var text = Encoding.UTF8.GetString(data);
-                var reason = GuestTerminal.CloseReason(text);
-                if (reason != null)
-                {
-                    _guestTerminalCloseReason = reason;
-                    return;
-                }
-            }
-            if (data.Length > 0)
-                GuestTerminalOutput?.Invoke(data.ToArray());
+            if (!ReferenceEquals(_guestTerminal, link)) return;
+            GuestTerminalOutput?.Invoke(data);
         };
-        channel.onclose += () =>
+        link.Closed += reason =>
         {
-            if (!ReferenceEquals(_guestTerminal, channel)) return;
+            if (!ReferenceEquals(_guestTerminal, link)) return;
             _guestTerminal = null;
-            GuestTerminalClosed?.Invoke(_guestTerminalCloseReason ?? "The terminal closed.");
-            _guestTerminalCloseReason = null;
+            GuestTerminalClosed?.Invoke(reason);
         };
-
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(8));
         try
         {
-            await opened.Task.WaitAsync(timeout.Token).ConfigureAwait(false);
+            await link.OpenAsync(_pc, ct).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch
         {
-            CloseGuestTerminal();
-            throw new InvalidOperationException("The JetKVM did not open the OS Services terminal.");
+            if (ReferenceEquals(_guestTerminal, link)) CloseGuestTerminal();
+            throw;
         }
         Log.Info("Guest terminal channel opened");
     }
 
-    public void SendGuestTerminalInput(ReadOnlySpan<byte> data)
+    internal async Task OpenGuestFilePullTerminalAsync(GuestTerminalLink link, CancellationToken ct = default)
     {
-        var channel = _guestTerminal;
-        if (channel?.readyState != RTCDataChannelState.open)
-            throw new InvalidOperationException("The terminal is not open.");
-        foreach (var chunk in GuestTerminal.ChunkInput(data.ToArray()))
-            channel.send(chunk);
+        if (_pc == null)
+            throw new InvalidOperationException("The session is not connected.");
+        if (OsServices?.Connected != true)
+            throw new InvalidOperationException("Receiving files needs the OS Services app connected.");
+        if (OsServicesSettings?.TerminalEnabled == false)
+            throw new InvalidOperationException("Receiving files uses the OS Services terminal. Turn Terminal access on in OS Services settings.");
+        await link.OpenAsync(_pc, ct).ConfigureAwait(false);
+        Log.Info("Guest file receive terminal opened");
     }
 
-    public void ResizeGuestTerminal(int rows, int cols)
+    public void SendGuestTerminalInput(ReadOnlySpan<byte> data)
     {
-        var channel = _guestTerminal;
-        if (channel?.readyState != RTCDataChannelState.open) return;
-        channel.send(GuestTerminal.ResizeJson(rows, cols));
+        var link = _guestTerminal;
+        if (link?.IsOpen != true)
+            throw new InvalidOperationException("The terminal is not open.");
+        link.Send(data);
     }
+
+    public void ResizeGuestTerminal(int rows, int cols) => _guestTerminal?.Resize(rows, cols);
 
     public void CloseGuestTerminal()
     {
-        var channel = _guestTerminal;
+        var link = _guestTerminal;
         _guestTerminal = null;
-        if (channel == null) return;
-        try { channel.close(); } catch { /* ignore */ }
+        link?.Dispose();
     }
 
     public async Task<bool> SetDeviceAudioEnabledAsync(bool enabled, CancellationToken ct = default)

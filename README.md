@@ -43,7 +43,12 @@ Unofficial: not affiliated with or endorsed by JetKVM. Product names and logos b
   - Paste: sends your clipboard to the target's clipboard and presses paste. Without a shared
     clipboard it falls back to the JetKVM's keyboard-layout-aware "Paste text".
   - Copy: copies the target's clipboard to this PC.
-  - Send files: pick files, or drag them onto the remote screen.
+  - Send files: pick files, or drag them onto the remote screen. Official OS Services
+    file transfer is one way: the files land in the target's Downloads folder, or the home
+    folder if there is no Downloads folder.
+  - Receive files: copy files from the target back to this PC through a private OS Services
+    terminal. The target has to be signed in, and Terminal access has to be on. This can run
+    beside the interactive terminal.
   - Virtual media: the native session toolbar can upload an image to the JetKVM and mount
     it on the target as a USB CD-ROM or disk, or mount an HTTP/HTTPS image URL.
   - Terminal: the native session toolbar opens a retro shell on the signed-in target user.
@@ -95,8 +100,11 @@ instance.
 - While Windows shortcuts are captured, Alt+F4 and Alt+Tab go to the target. Use the toolbar or
   full-screen bar to close the window, or turn capture off.
 - Copying from the target, file transfer, and the terminal need the JetKVM OS Services app running
-  on the target computer. The terminal also needs Terminal access turned on. Use the native session
-  settings window under OS Services, or JetKVM settings → OS Services.
+  on the target computer. Official file send is one way, into Downloads. Receiving files back uses
+  the OS Services terminal, so Terminal access has to be on and a user has to be signed in.
+  Use the native session settings window under OS Services, or JetKVM settings → OS Services.
+- Terminal-based file receive is slower than the official send path, and it is limited to 64 MB
+  per file.
 - Audio must be enabled on the JetKVM itself for there to be anything to play. The native
   speaker button can turn that on.
 - The target has to play through the JetKVM USB audio device. On a Mac that output is named
