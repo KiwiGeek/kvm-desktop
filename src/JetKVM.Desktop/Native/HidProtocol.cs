@@ -13,6 +13,7 @@ public static class HidProtocol
     public const byte CancelKeyboardMacro = 0x08;
     public const byte KeepAlive = 0x09;
     public const byte TypeText = 0x0A;
+    public const byte KeyboardLedState = 0x32;
     public const byte KeyboardMacroState = 0x34;
     public const byte Version = 0x01;
     public const byte TypeTextPaste = 1;

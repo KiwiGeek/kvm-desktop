@@ -51,6 +51,12 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
     private int _barHoverTicks;
     private int _barAwayTicks;
     private GuestTerminalWindow? _terminalWindow;
+    private readonly DispatcherTimer _lockSyncTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private bool _locksHeld;
+    private bool _savedCaps;
+    private bool _savedNum;
+    private bool _syncingLocalLocks;
+    private bool _awaitingLockLed;
 
     /// <param name="display">Display for full screen, overriding the device's saved choice.</param>
     public NativeSessionWindow(Device device, bool fullscreen, string? display = null)
@@ -85,6 +91,7 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         _barTimer.Tick += OnBarTimerTick;
         _clipTimer.Tick += (_, _) => UpdateClip();
         _toastTimer.Tick += (_, _) => { _toastTimer.Stop(); ToastPopup.IsOpen = false; };
+        _lockSyncTimer.Tick += OnLockSyncTimerTick;
 
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
@@ -103,7 +110,12 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
 
     nint IKeyboardSink.WindowHandle => _hwnd;
 
-    bool IKeyboardSink.OnKey(RawKey key) => !_closed && _forwarder.OnKey(key);
+    bool IKeyboardSink.OnKey(RawKey key)
+    {
+        // Our Caps/Num Lock toggles must reach Windows so the local lights change.
+        if (KeyboardLockSync.IsOurInjectedLock(key)) return false;
+        return !_closed && _forwarder.OnKey(key);
+    }
 
     /// <summary>The display choice in effect: from the command line/link, else the device's setting.</summary>
     public string? DisplaySpec => _displayOverride ?? Device.FullscreenDisplay;
@@ -147,6 +159,7 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
     {
         if (_inputReady) VideoImage.Focus();
         if (_mouseCapture) UpdateClip();
+        SyncLocalLocksToTarget();
     }
 
     private void OnDeactivated(object? sender, EventArgs e)
@@ -156,16 +169,19 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         FullscreenBar.IsOpen = false;
         ToastPopup.IsOpen = false;
         ReleasePointer();
+        RestoreLocalLocks();
     }
 
     private void OnClosed(object? sender, EventArgs e)
     {
         _closed = true;
+        RestoreLocalLocks();
         KeyboardHook.Unregister(this);
         NativeMethods.ClipCursorNull(0);
         _barTimer.Stop();
         _clipTimer.Stop();
         _toastTimer.Stop();
+        _lockSyncTimer.Stop();
         FullscreenBar.IsOpen = false;
         ToastPopup.IsOpen = false;
         _terminalWindow?.Close();
@@ -194,6 +210,7 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
 
     private async Task ConnectAsync()
     {
+        RestoreLocalLocks();
         _inputReady = false;
         _macAudioHintShown = false;
         _terminalWindow?.Close();
@@ -205,6 +222,7 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         _session.FrameReady += OnFrameReady;
         _session.GuestServicesChanged += () => Dispatcher.BeginInvoke(RefreshServiceStatus);
         _session.OsServicesChanged += () => Dispatcher.BeginInvoke(RefreshServiceStatus);
+        _session.KeyboardLedChanged += () => Dispatcher.BeginInvoke(OnKeyboardLedChanged);
         _session.SetPlaybackEnabled(Device.AudioEnabled);
         ShowBusy("Connecting…", $"Signing in to {Device.Host}");
         await _session.StartAsync(_typedPassword);
@@ -279,6 +297,7 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         if (StatusText.Text != shown) SetStatus("OnlineBrush", shown);
         if (first && IsActive) VideoImage.Focus();
         if (first) MaybeShowMacAudioHint();
+        if (first) SyncLocalLocksToTarget();
     }
 
     private bool ShowGpuFrame(DecodedPicture picture)
@@ -386,6 +405,7 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         RetryButton.Content = "Sign in";
         SetStatus("PendingBrush", "Password required");
         PasswordInput.Focus();
+        RestoreLocalLocks();
     }
 
     private void SetStatus(string brushKey, string text)
@@ -892,6 +912,68 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         return true;
     }
 
+    private bool CanSyncLocks =>
+        !_closed && _inputReady && IsActive && PasswordPanel.Visibility != Visibility.Visible
+        && _session?.KeyboardLeds != null;
+
+    private void OnKeyboardLedChanged()
+    {
+        _awaitingLockLed = false;
+        _lockSyncTimer.Stop();
+        SyncLocalLocksToTarget();
+    }
+
+    private void AwaitTargetLockLed()
+    {
+        _awaitingLockLed = true;
+        _lockSyncTimer.Stop();
+        _lockSyncTimer.Start();
+    }
+
+    private async void OnLockSyncTimerTick(object? sender, EventArgs e)
+    {
+        _lockSyncTimer.Stop();
+        if (_session == null || _closed) return;
+        try { await _session.RefreshKeyboardLedsAsync(); }
+        catch (Exception ex) { Log.Info($"Keyboard LED refresh failed: {ex.Message}"); }
+        _awaitingLockLed = false;
+        SyncLocalLocksToTarget();
+    }
+
+    private void SyncLocalLocksToTarget()
+    {
+        if (!CanSyncLocks || _awaitingLockLed) return;
+        var target = _session!.KeyboardLeds!.Value;
+        if (!_locksHeld)
+        {
+            (_savedCaps, _savedNum) = KeyboardLockSync.Read();
+            _locksHeld = true;
+        }
+        var local = KeyboardLockSync.Read();
+        var need = KeyboardLockSync.NeedsToggle(local.Caps, local.Num, target.CapsLock, target.NumLock);
+        if (!need.Caps && !need.Num) return;
+        _syncingLocalLocks = true;
+        try { KeyboardLockSync.Apply(target.CapsLock, target.NumLock); }
+        finally
+        {
+            Dispatcher.BeginInvoke(() => _syncingLocalLocks = false, DispatcherPriority.Input);
+        }
+    }
+
+    private void RestoreLocalLocks()
+    {
+        _awaitingLockLed = false;
+        _lockSyncTimer.Stop();
+        if (!_locksHeld) return;
+        _syncingLocalLocks = true;
+        try { KeyboardLockSync.Apply(_savedCaps, _savedNum); }
+        finally
+        {
+            _locksHeld = false;
+            Dispatcher.BeginInvoke(() => _syncingLocalLocks = false, DispatcherPriority.Input);
+        }
+    }
+
     private void ShowToast(string text)
     {
         if (_closed) return;
@@ -925,8 +1007,17 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         if (KeysToggle.IsChecked != true && IsLocalSystemShortcut(e)) return;
         var code = HidProtocol.CodeFromKey(e.Key, e.SystemKey);
         if (code == null) return;
+        if (_syncingLocalLocks && code is "CapsLock" or "NumLock")
+        {
+            e.Handled = true;
+            return;
+        }
         e.Handled = true;
-        if (!e.IsRepeat) _session?.SendKey(code, press: true);
+        if (!e.IsRepeat)
+        {
+            _session?.SendKey(code, press: true);
+            if (code is "CapsLock" or "NumLock") AwaitTargetLockLed();
+        }
     }
 
     private void OnPreviewKeyUp(object sender, KeyEventArgs e)
@@ -941,6 +1032,11 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         if (KeysToggle.IsChecked != true && IsLocalSystemShortcut(e)) return;
         var code = HidProtocol.CodeFromKey(e.Key, e.SystemKey);
         if (code == null) return;
+        if (_syncingLocalLocks && code is "CapsLock" or "NumLock")
+        {
+            e.Handled = true;
+            return;
+        }
         e.Handled = true;
         _session?.SendKey(code, press: false);
     }
