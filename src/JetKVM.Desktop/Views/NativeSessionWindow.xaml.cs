@@ -593,10 +593,10 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         if (!_inputReady || _session == null) return;
         if (!_session.GuestFileReceive)
         {
-            ShowToast("The target isn't accepting files. Turn on OS Services and Receive files in the toolbar settings, and keep the OS Services app running on the target.");
+            ShowToast("The target isn't accepting files. Official send is one way, into Downloads. Turn on OS Services and Receive files, and keep the OS Services app running on the target.");
             return;
         }
-        var dlg = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Title = $"Send files to {Device.DisplayName}" };
+        var dlg = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Title = $"Send files to {Device.DisplayName} Downloads" };
         if (dlg.ShowDialog(this) != true || dlg.FileNames.Length == 0) return;
         await SendFilesAsync(dlg.FileNames);
     }
@@ -614,10 +614,32 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         e.Handled = true;
         if (_session?.GuestFileReceive != true)
         {
-            ShowToast("The target isn't accepting files. Turn on OS Services and Receive files in the toolbar settings, and keep the OS Services app running on the target.");
+            ShowToast("The target isn't accepting files. Official send is one way, into Downloads. Turn on OS Services and Receive files, and keep the OS Services app running on the target.");
             return;
         }
         await SendFilesAsync(paths);
+    }
+
+    private void OnReceiveFilesClick(object sender, RoutedEventArgs e)
+    {
+        if (!_inputReady || _session == null)
+        {
+            ShowToast("Connect to the JetKVM before receiving files.");
+            return;
+        }
+        if (_session.OsServices?.Connected != true)
+        {
+            ShowToast("Receiving files needs the OS Services app installed, running, and connected.");
+            return;
+        }
+        if (_session.OsServicesSettings?.TerminalEnabled == false)
+        {
+            ShowToast("Receiving files uses the OS Services terminal. Turn Terminal access on with the settings button.");
+            return;
+        }
+        var dialog = new ReceiveFilesDialog(_session) { Owner = this };
+        dialog.ShowDialog();
+        if (IsActive) VideoImage.Focus();
     }
 
     private async Task PasteClipboardAsync()
@@ -695,7 +717,7 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         if (!_inputReady || _session == null || _guestBusy) return;
         if (!_session.GuestFileReceive)
         {
-            ShowToast("The target isn't accepting files. Turn on OS Services and Receive files in the toolbar settings, and keep the OS Services app running on the target.");
+            ShowToast("The target isn't accepting files. Official send is one way, into Downloads. Turn on OS Services and Receive files, and keep the OS Services app running on the target.");
             return;
         }
         _guestBusy = true;
@@ -704,8 +726,8 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
             var progress = new Progress<string>(ShowToast);
             await _session.SendFilesAsync(paths, progress);
             ShowToast(paths.Count == 1
-                ? $"Sent {Path.GetFileName(paths[0])} to the target."
-                : $"Sent {paths.Count} files to the target.");
+                ? $"Sent {Path.GetFileName(paths[0])} to the target's Downloads folder."
+                : $"Sent {paths.Count} files to the target's Downloads folder.");
         }
         catch (Exception ex)
         {

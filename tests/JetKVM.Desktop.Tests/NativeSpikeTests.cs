@@ -338,6 +338,37 @@ public class NativeSpikeTests
     }
 
     [Fact]
+    public void GuestFilePullExtractsPayloadDespiteEchoAndAnsi()
+    {
+        const string raw = "\u001b[32mprintf JK BEGIN\u001b[0m\r\nJKBEGIN\r\nnotes.txt\r\nDocs/\r\nJKSTAT:0\r\nJKEND\r\n$ ";
+        Assert.True(GuestFilePull.TryExtractBlock(raw, out var body, out var status, out _));
+        Assert.Equal(0, status);
+        var entries = GuestFilePull.ParseListing(body);
+        Assert.Equal(2, entries.Count);
+        Assert.True(entries[0].IsDirectory);
+        Assert.Equal("Docs", entries[0].Name);
+        Assert.Equal("notes.txt", entries[1].Name);
+        Assert.DoesNotContain("JKBEGIN", GuestFilePull.HandshakeCommand(GuestShellKind.Unix), StringComparison.Ordinal);
+        Assert.DoesNotContain("JKBEGIN", GuestFilePull.ReadCommand(GuestShellKind.Windows, @"C:\Temp\a.txt"), StringComparison.Ordinal);
+        Assert.DoesNotContain("$?", GuestFilePull.ListCommand(GuestShellKind.Unix, "/tmp"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void GuestFilePullDecodesWrappedBase64AndQuotesPaths()
+    {
+        var data = GuestFilePull.DecodeBase64("SGVs\r\nbG8=\n");
+        Assert.Equal("Hello"u8.ToArray(), data);
+        Assert.Equal("'it'\\''s.txt'", GuestFilePull.QuoteUnix("it's.txt"));
+        Assert.Equal("'it''s.txt'", GuestFilePull.QuotePowerShell("it's.txt"));
+        Assert.Equal("/home/user/Docs", GuestFilePull.Join(GuestShellKind.Unix, "/home/user", "Docs"));
+        Assert.Equal(@"C:\Users\me\Docs", GuestFilePull.Join(GuestShellKind.Windows, @"C:\Users\me", "Docs"));
+        Assert.Equal("/home", GuestFilePull.Parent(GuestShellKind.Unix, "/home/user"));
+        Assert.Equal(@"C:\", GuestFilePull.Parent(GuestShellKind.Windows, @"C:\Users"));
+        Assert.Equal(GuestShellKind.Windows, GuestFilePull.PreferShell("windows"));
+        Assert.Equal(12, GuestFilePull.ParseSize("  12\n"));
+    }
+
+    [Fact]
     public void TerminalLookMapsAmberAndGreenWithoutLosingIntensity()
     {
         Assert.Equal(TerminalPhosphor.Amber, TerminalLook.Parse("amber"));
