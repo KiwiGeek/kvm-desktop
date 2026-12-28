@@ -1,0 +1,122 @@
+<ui:FluentWindow x:Class="JetKVM.Desktop.Views.PowerDialog"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 Title="Power"
+                 Width="640"
+                 Height="720"
+                 MinWidth="560"
+                 MinHeight="560"
+                 WindowStartupLocation="CenterOwner"
+                 ExtendsContentIntoTitleBar="True"
+                 WindowBackdropType="Mica"
+                 ShowInTaskbar="False"
+                 Icon="/Assets/app.ico">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ui:TitleBar Title="Power" ShowMaximize="False" ShowMinimize="False" />
+
+        <ScrollViewer Grid.Row="1" Margin="24,8,24,8" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <TextBlock Text="Power" FontSize="22" FontWeight="SemiBold" />
+                <TextBlock Margin="0,4,0,12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                           Text="Wake the computer over USB, send Wake-on-LAN, and control ATX or DC power when that accessory is on. ATX, DC, and Serial Console share one accessory port." />
+                <TextBlock x:Name="ExtensionText" Margin="0,0,0,12" TextWrapping="Wrap" FontWeight="SemiBold" />
+
+                <Border Padding="16" CornerRadius="8" BorderThickness="1" Margin="0,0,0,12"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                    <StackPanel>
+                        <TextBlock Text="Wake" FontWeight="SemiBold" />
+                        <TextBlock Margin="0,2,0,10" TextWrapping="Wrap" FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Text="USB remote wakeup plus a Shift tap. This works without a power accessory." />
+                        <ui:Button Content="Wake computer" MinWidth="140" HorizontalAlignment="Left" Click="OnWakeClick" />
+                    </StackPanel>
+                </Border>
+
+                <Border Padding="16" CornerRadius="8" BorderThickness="1" Margin="0,0,0,12"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                    <StackPanel>
+                        <TextBlock Text="Wake-on-LAN" FontWeight="SemiBold" />
+                        <TextBlock Margin="0,2,0,10" TextWrapping="Wrap" FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Text="The JetKVM sends a magic packet on its network. Saved devices stay on the JetKVM." />
+                        <ListBox x:Name="WakeList" MinHeight="88" MaxHeight="140" Margin="0,0,0,8"
+                                 DisplayMemberPath="DisplayName" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <ui:Button Content="Send" MinWidth="88" Click="OnSendSavedWolClick" />
+                            <ui:Button Content="Remove" Margin="8,0,0,0" MinWidth="88" Click="OnRemoveWolClick" />
+                        </StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ui:TextBox x:Name="WolNameBox" PlaceholderText="Name" Margin="0,0,8,8" />
+                            <ui:TextBox Grid.Column="1" x:Name="WolMacBox" PlaceholderText="MAC address" Margin="0,0,0,8" />
+                        </Grid>
+                        <ui:TextBox x:Name="WolBroadcastBox" PlaceholderText="Broadcast IP, optional" Margin="0,0,0,8" />
+                        <StackPanel Orientation="Horizontal">
+                            <ui:Button Content="Send to this MAC" MinWidth="140" Click="OnSendTypedWolClick" />
+                            <ui:Button Content="Save device" Margin="8,0,0,0" MinWidth="110" Click="OnSaveWolClick" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <Border Padding="16" CornerRadius="8" BorderThickness="1" Margin="0,0,0,12"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                    <StackPanel>
+                        <TextBlock Text="ATX power" FontWeight="SemiBold" />
+                        <TextBlock x:Name="AtxStatusText" Margin="0,2,0,10" TextWrapping="Wrap" FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <StackPanel Orientation="Horizontal">
+                            <ui:Button Content="Power" MinWidth="88" Click="OnAtxPowerClick"
+                                       ToolTip="Short press the power button" />
+                            <ui:Button Content="Hold power" Margin="8,0,0,0" MinWidth="110" Click="OnAtxLongClick"
+                                       ToolTip="Hold the power button for five seconds" />
+                            <ui:Button Content="Reset" Margin="8,0,0,0" MinWidth="88" Click="OnAtxResetClick" />
+                            <ui:Button Content="Turn on ATX" Margin="8,0,0,0" MinWidth="110" Click="OnActivateAtxClick" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <Border Padding="16" CornerRadius="8" BorderThickness="1"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                    <StackPanel>
+                        <TextBlock Text="DC power" FontWeight="SemiBold" />
+                        <TextBlock x:Name="DcStatusText" Margin="0,2,0,10" TextWrapping="Wrap" FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <StackPanel Orientation="Horizontal">
+                            <ui:Button Content="Turn DC on" MinWidth="110" Click="OnDcOnClick" />
+                            <ui:Button Content="Turn DC off" Margin="8,0,0,0" MinWidth="110" Click="OnDcOffClick" />
+                            <ui:Button Content="Turn on DC" Margin="8,0,0,0" MinWidth="110" Click="OnActivateDcClick" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock x:Name="ProgressText" Margin="0,12,0,0" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <TextBlock x:Name="ErrorText" Margin="0,8,0,0" TextWrapping="Wrap"
+                           Foreground="{StaticResource OfflineBrush}" Visibility="Collapsed" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <Border Grid.Row="2" Padding="24,16" Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <ui:Button Content="Refresh" MinWidth="96" Click="OnRefreshClick" />
+                <ui:Button Content="Close" MinWidth="96" Margin="8,0,0,0" IsCancel="True" Click="OnCloseClick" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</ui:FluentWindow>
