@@ -41,6 +41,8 @@ Unofficial: not affiliated with or endorsed by JetKVM. Product names and logos b
   - Send files: pick files, or drag them onto the remote screen.
   - Virtual media: the native session toolbar can upload an image to the JetKVM and mount
     it on the target as a USB CD-ROM or disk, or mount an HTTP/HTTPS image URL.
+  - Terminal: the native session toolbar opens a retro shell on the signed-in target user.
+    The display can be normal colour, amber, or green.
   - The native session toolbar can turn OS Services, clipboard sharing, file receiving,
     video streaming and terminal access on or off on the JetKVM itself.
   - Shared clipboard is text only. To move a picture, send it as a file.
@@ -85,9 +87,9 @@ instance.
   toolbar button to send Ctrl+Alt+Del.
 - While Windows shortcuts are captured, Alt+F4 and Alt+Tab go to the target. Use the toolbar or
   full-screen bar to close the window, or turn capture off.
-- Copying from the target and file transfer need the JetKVM OS Services app running on the target
-  computer, with clipboard / file receiving enabled. Use the native session settings button, or
-  JetKVM settings → OS Services.
+- Copying from the target, file transfer, and the terminal need the JetKVM OS Services app running
+  on the target computer. The terminal also needs Terminal access turned on. Use the native session
+  settings button, or JetKVM settings → OS Services.
 - Audio must be enabled on the JetKVM itself for there to be anything to play. The native
   speaker button can turn that on.
 - The target has to play through the JetKVM USB audio device. On a Mac that output is named

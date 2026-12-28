@@ -50,6 +50,7 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
     private NativeMethods.RECT? _restoreRect;
     private int _barHoverTicks;
     private int _barAwayTicks;
+    private GuestTerminalWindow? _terminalWindow;
 
     /// <param name="display">Display for full screen, overriding the device's saved choice.</param>
     public NativeSessionWindow(Device device, bool fullscreen, string? display = null)
@@ -167,6 +168,8 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         _toastTimer.Stop();
         FullscreenBar.IsOpen = false;
         ToastPopup.IsOpen = false;
+        _terminalWindow?.Close();
+        _terminalWindow = null;
         _session?.Dispose();
         _session = null;
         Interlocked.Exchange(ref _pendingPicture, null)?.Dispose();
@@ -193,6 +196,8 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
     {
         _inputReady = false;
         _macAudioHintShown = false;
+        _terminalWindow?.Close();
+        _terminalWindow = null;
         _session?.Dispose();
         _session = new NativeJetKvmSession(Device);
         _session.StatusChanged += s => Dispatcher.BeginInvoke(() => ApplyStatus(s));
@@ -479,6 +484,38 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         dialog.ShowDialog();
         RefreshServiceStatus();
         if (IsActive) VideoImage.Focus();
+    }
+
+    private void OnTerminalClick(object sender, RoutedEventArgs e)
+    {
+        if (!_inputReady || _session == null)
+        {
+            ShowToast("Connect to the JetKVM before opening the terminal.");
+            return;
+        }
+        if (_session.OsServices?.Connected != true)
+        {
+            ShowToast("The OS Services terminal needs the target app installed, running, and connected.");
+            return;
+        }
+        if (_session.OsServicesSettings?.TerminalEnabled == false)
+        {
+            ShowToast("Terminal access is off. Turn it on with the settings button.");
+            return;
+        }
+        if (_terminalWindow != null)
+        {
+            if (_terminalWindow.WindowState == WindowState.Minimized) _terminalWindow.WindowState = WindowState.Normal;
+            _terminalWindow.Activate();
+            return;
+        }
+        _terminalWindow = new GuestTerminalWindow(_session, Device.DisplayName) { Owner = this };
+        _terminalWindow.Closed += (_, _) =>
+        {
+            _terminalWindow = null;
+            if (IsActive) VideoImage.Focus();
+        };
+        _terminalWindow.Show();
     }
 
     private void OnVirtualMediaClick(object sender, RoutedEventArgs e)

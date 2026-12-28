@@ -229,6 +229,58 @@ public class NativeSpikeTests
         player.Stop();
     }
 
+    [Fact]
+    public void GuestTerminalProtocolParsesResizeAndCloseLine()
+    {
+        Assert.Equal("{\"rows\":24,\"cols\":80}", GuestTerminal.ResizeJson(24, 80));
+        Assert.Equal("The shell exited", GuestTerminal.CloseReason("\r\n[The shell exited]\r\n"));
+        Assert.Null(GuestTerminal.CloseReason("prompt$ "));
+        var chunks = GuestTerminal.ChunkInput(new byte[GuestTerminal.InputChunk + 3]).ToArray();
+        Assert.Equal(2, chunks.Length);
+        Assert.Equal(GuestTerminal.InputChunk, chunks[0].Length);
+        Assert.Equal(3, chunks[1].Length);
+    }
+
+    [Fact]
+    public void VtTerminalWritesTextMovesCursorAndAppliesColor()
+    {
+        var term = new VtTerminal(20, 5);
+        term.FeedText("Hi\r\n\x1b[31mR\x1b[0m");
+        Assert.Equal('H', term.CellAt(0, 0).Codepoint);
+        Assert.Equal('i', term.CellAt(1, 0).Codepoint);
+        Assert.Equal('R', term.CellAt(0, 1).Codepoint);
+        Assert.Equal(TerminalLook.Ansi16(1), term.CellAt(0, 1).Fg);
+        Assert.Equal(1, term.CursorY);
+        Assert.Equal(1, term.CursorX);
+
+        term.FeedText("\x1b[2J\x1b[H");
+        Assert.Equal(' ', term.CellAt(0, 0).Codepoint);
+        Assert.Equal(0, term.CursorX);
+        Assert.Equal(0, term.CursorY);
+    }
+
+    [Fact]
+    public void TerminalLookMapsAmberAndGreenWithoutLosingIntensity()
+    {
+        Assert.Equal(TerminalPhosphor.Amber, TerminalLook.Parse("amber"));
+        Assert.Equal(TerminalPhosphor.Green, TerminalLook.Parse("GREEN"));
+        Assert.Equal(TerminalPhosphor.Color, TerminalLook.Parse("nope"));
+        var amber = TerminalLook.Resolve(TerminalPhosphor.Amber, TerminalLook.Ansi16(1), foreground: true, bold: false, dim: false);
+        var green = TerminalLook.Resolve(TerminalPhosphor.Green, 0, foreground: true, bold: true, dim: false);
+        Assert.True(amber.R > amber.B);
+        Assert.True(green.G > green.R);
+    }
+
+    [Fact]
+    public void TerminalKeysEncodeEnterArrowsAndControlC()
+    {
+        Assert.Equal(new byte[] { 0x0D }, TerminalKeys.FromKey(System.Windows.Input.Key.Enter, System.Windows.Input.ModifierKeys.None, false));
+        Assert.Equal("\x1b[A"u8.ToArray(), TerminalKeys.FromKey(System.Windows.Input.Key.Up, System.Windows.Input.ModifierKeys.None, false));
+        Assert.Equal("\x1bOA"u8.ToArray(), TerminalKeys.FromKey(System.Windows.Input.Key.Up, System.Windows.Input.ModifierKeys.None, true));
+        Assert.Equal(new byte[] { 0x03 }, TerminalKeys.FromKey(System.Windows.Input.Key.C, System.Windows.Input.ModifierKeys.Control, false));
+        Assert.Null(TerminalKeys.FromKey(System.Windows.Input.Key.C, System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift, false));
+    }
+
     private static short[] Tone(int samples, int rate)
     {
         var pcm = new short[samples];
