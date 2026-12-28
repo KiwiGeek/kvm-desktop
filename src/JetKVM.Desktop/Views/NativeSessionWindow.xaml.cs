@@ -38,6 +38,14 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
     private bool _macAudioHintShown;
     private bool _inputReady;
     private bool _mouseCapture;
+    private bool _relativeMouse;
+    private bool _relativeUiReady;
+    private bool _relativeForcedCapture;
+    private bool _captureBeforeRelative;
+    private bool _haveRelativePos;
+    private bool _recenteringRelative;
+    private int _relativeX;
+    private int _relativeY;
     private byte _buttons;
     private string? _typedPassword;
     private string? _displayOverride;
@@ -50,6 +58,7 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
     private NativeMethods.RECT? _restoreRect;
     private int _barHoverTicks;
     private int _barAwayTicks;
+    private DateTime _barOpenedAt;
     private GuestTerminalWindow? _terminalWindow;
     private readonly DispatcherTimer _lockSyncTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private bool _locksHeld;
@@ -164,12 +173,17 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
 
     private void OnDeactivated(object? sender, EventArgs e)
     {
+        // The full-screen controls live in a Popup. Moving onto that bar can
+        // deactivate this window without the user actually leaving the session.
+        if (KeepFullscreenBarOnDeactivate())
+            return;
         _forwarder.Reset();
         NativeMethods.ClipCursorNull(0);
         FullscreenBar.IsOpen = false;
         ToastPopup.IsOpen = false;
         ReleasePointer();
         RestoreLocalLocks();
+        ApplyLocalCursor();
     }
 
     private void OnClosed(object? sender, EventArgs e)
@@ -212,6 +226,10 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
     {
         RestoreLocalLocks();
         _inputReady = false;
+        _relativeMouse = false;
+        _relativeUiReady = false;
+        _relativeForcedCapture = false;
+        _haveRelativePos = false;
         _macAudioHintShown = false;
         _terminalWindow?.Close();
         _terminalWindow = null;
@@ -223,6 +241,7 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         _session.GuestServicesChanged += () => Dispatcher.BeginInvoke(RefreshServiceStatus);
         _session.OsServicesChanged += () => Dispatcher.BeginInvoke(RefreshServiceStatus);
         _session.KeyboardLedChanged += () => Dispatcher.BeginInvoke(OnKeyboardLedChanged);
+        _session.MouseModeChanged += () => Dispatcher.BeginInvoke(ApplyMouseModeUi);
         _session.SetPlaybackEnabled(Device.AudioEnabled);
         ShowBusy("Connecting…", $"Signing in to {Device.Host}");
         await _session.StartAsync(_typedPassword);
@@ -241,6 +260,7 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         if (status.Kind == "error")
         {
             _inputReady = false;
+            _relativeUiReady = false;
             ShowError(status.Title, status.Message);
             return;
         }
@@ -298,6 +318,7 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         if (first && IsActive) VideoImage.Focus();
         if (first) MaybeShowMacAudioHint();
         if (first) SyncLocalLocksToTarget();
+        if (first) ApplyMouseModeUi();
     }
 
     private bool ShowGpuFrame(DecodedPicture picture)
@@ -469,7 +490,11 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
                 Dispatcher.BeginInvoke(() => SetFullscreen(!IsFullscreen));
                 return true;
             case HostHotkey.ToggleMouseCapture:
-                Dispatcher.BeginInvoke(() => SetMouseCapture(!_mouseCapture));
+                Dispatcher.BeginInvoke(() =>
+                {
+                    _relativeForcedCapture = false;
+                    SetMouseCapture(!_mouseCapture);
+                });
                 return true;
             case HostHotkey.SendCtrlAltDel:
                 Dispatcher.BeginInvoke(SendCtrlAltDel);
@@ -477,7 +502,11 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
             case HostHotkey.ReleaseInput:
                 Dispatcher.BeginInvoke(() =>
                 {
-                    if (_mouseCapture) SetMouseCapture(false);
+                    if (_mouseCapture)
+                    {
+                        _relativeForcedCapture = false;
+                        SetMouseCapture(false);
+                    }
                     else if (IsFullscreen) SetFullscreen(false);
                 });
                 return true;
@@ -507,6 +536,7 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         { Owner = this };
         dialog.ShowDialog();
         RefreshServiceStatus();
+        _ = RefreshMouseModeAsync();
         if (IsActive) VideoImage.Focus();
     }
 
@@ -814,6 +844,7 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
             WindowState = _restoreState;
         }
         if (_mouseCapture) Dispatcher.BeginInvoke(UpdateClip, DispatcherPriority.Background);
+        ApplyLocalCursor();
         if (IsActive) VideoImage.Focus();
     }
 
@@ -822,44 +853,109 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
     private void OnBarTimerTick(object? sender, EventArgs e)
     {
         var mi = new NativeMethods.MONITORINFO { cbSize = Marshal.SizeOf<NativeMethods.MONITORINFO>() };
-        if (!IsFullscreen || !IsActive || !NativeMethods.GetCursorPos(out var pt)
+        if (!IsFullscreen || !NativeMethods.GetCursorPos(out var pt)
             || !NativeMethods.GetMonitorInfo(NativeMethods.MonitorFromWindow(_hwnd, NativeMethods.MONITOR_DEFAULTTONEAREST), ref mi))
         {
             _barHoverTicks = 0;
             return;
         }
         var wr = mi.rcMonitor;
-        var width = wr.Right - wr.Left;
         if (!FullscreenBar.IsOpen)
         {
-            var inZone = pt.Y <= wr.Top + 3 && pt.X >= wr.Left + width * 0.2 && pt.X <= wr.Right - width * 0.2;
+            if (!IsActive)
+            {
+                _barHoverTicks = 0;
+                return;
+            }
+            var inZone = InFullscreenBarZone(pt, wr);
             _barHoverTicks = inZone ? _barHoverTicks + 1 : 0;
             if (_barHoverTicks >= 5) OpenBar();
             return;
         }
-        var bar = FullscreenBar.Child;
-        var near = false;
-        if (bar is FrameworkElement fe && PresentationSource.FromVisual(fe) != null)
-        {
-            var tl = fe.PointToScreen(new Point(0, 0));
-            var br = fe.PointToScreen(new Point(fe.ActualWidth, fe.ActualHeight));
-            near = pt.X >= tl.X - 40 && pt.X <= br.X + 40 && pt.Y <= br.Y + 40;
-        }
+        var near = IsCursorNearFullscreenBar(pt, wr);
         _barAwayTicks = near ? 0 : _barAwayTicks + 1;
-        if (_barAwayTicks >= 8) FullscreenBar.IsOpen = false;
+        if (_barAwayTicks >= 8)
+        {
+            FullscreenBar.IsOpen = false;
+            if (_mouseCapture) UpdateClip();
+            ApplyLocalCursor();
+        }
     }
 
     private void OpenBar()
     {
         _barHoverTicks = 0;
         _barAwayTicks = 0;
+        _barOpenedAt = DateTime.UtcNow;
         FullscreenBar.Child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         FullscreenBar.HorizontalOffset = Math.Max(0, (Root.ActualWidth - FullscreenBar.Child.DesiredSize.Width) / 2);
         FullscreenBar.VerticalOffset = 0;
         FullscreenBar.IsOpen = true;
+        if (_mouseCapture) UpdateClip();
+        ApplyLocalCursor();
     }
 
-    private void OnBarMouseLeave(object sender, MouseEventArgs e) => _barAwayTicks = Math.Max(_barAwayTicks, 4);
+    private bool IsCursorNearFullscreenBar(NativeMethods.POINT pt, NativeMethods.RECT monitor)
+    {
+        if (DateTime.UtcNow - _barOpenedAt < TimeSpan.FromMilliseconds(900))
+            return true;
+        // Stay open from monitor coordinates. PointToScreen on a Popup is unreliable
+        // on displays above the primary monitor, which made the bar vanish as soon
+        // as the pointer moved down onto a button.
+        if (pt.X >= monitor.Left && pt.X < monitor.Right && pt.Y <= monitor.Top + 80)
+            return true;
+        if (FullscreenBar.Child is FrameworkElement over && over.IsMouseOver)
+            return true;
+        var bar = FullscreenBar.Child;
+        if (bar is FrameworkElement fe && PresentationSource.FromVisual(fe) != null)
+        {
+            try
+            {
+                var tl = fe.PointToScreen(new Point(0, 0));
+                var br = fe.PointToScreen(new Point(fe.ActualWidth, fe.ActualHeight));
+                if (pt.X >= tl.X - 40 && pt.X <= br.X + 40 && pt.Y <= br.Y + 40 && pt.Y >= tl.Y - 8)
+                    return true;
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+        return false;
+    }
+
+    private bool KeepFullscreenBarOnDeactivate()
+    {
+        if (!IsFullscreen || !FullscreenBar.IsOpen) return false;
+        var fg = NativeMethods.GetForegroundWindow();
+        if (fg == 0) return false;
+        NativeMethods.GetWindowThreadProcessId(fg, out var pid);
+        if (pid != (uint)Environment.ProcessId) return false;
+        return NativeMethods.GetCursorPos(out var pt) && IsCursorNearFullscreenBar(pt, CurrentMonitor());
+    }
+
+    private NativeMethods.RECT CurrentMonitor()
+    {
+        var mi = new NativeMethods.MONITORINFO { cbSize = Marshal.SizeOf<NativeMethods.MONITORINFO>() };
+        if (_hwnd != 0 && NativeMethods.GetMonitorInfo(NativeMethods.MonitorFromWindow(_hwnd, NativeMethods.MONITOR_DEFAULTTONEAREST), ref mi))
+            return mi.rcMonitor;
+        return default;
+    }
+
+    private bool InFullscreenBarZone(NativeMethods.POINT pt, NativeMethods.RECT monitor)
+    {
+        var width = monitor.Right - monitor.Left;
+        if (pt.X < monitor.Left + width * 0.2 || pt.X > monitor.Right - width * 0.2) return false;
+        if (pt.Y <= monitor.Top + 3) return true;
+        // Capture can keep the pointer on the picture, a few pixels below a letterboxed top edge.
+        return TryVideoScreenRect(out var video) && pt.Y <= video.Top + 4 && pt.Y <= monitor.Top + 24;
+    }
+
+    private void OnBarMouseLeave(object sender, MouseEventArgs e)
+    {
+        if (NativeMethods.GetCursorPos(out var pt) && IsCursorNearFullscreenBar(pt, CurrentMonitor()))
+            return;
+        _barAwayTicks = Math.Max(_barAwayTicks, 4);
+    }
 
     private void SetMouseCapture(bool on)
     {
@@ -875,18 +971,37 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         {
             _clipTimer.Stop();
             NativeMethods.ClipCursorNull(0);
+            _haveRelativePos = false;
         }
+        ApplyLocalCursor();
         if (IsActive) VideoImage.Focus();
     }
 
-    private void OnMouseToggleClick(object sender, RoutedEventArgs e) =>
+    private void OnMouseToggleClick(object sender, RoutedEventArgs e)
+    {
+        _relativeForcedCapture = false;
         SetMouseCapture(((ToggleButton)sender).IsChecked == true);
+    }
 
     private void UpdateClip()
     {
         if (!_mouseCapture || !IsActive || !_inputReady || _closed)
         {
             NativeMethods.ClipCursorNull(0);
+            return;
+        }
+        // The full-screen controls sit above the picture. Release the clip so the
+        // pointer can move down onto them in both absolute and relative mode.
+        if (IsFullscreen && FullscreenBar.IsOpen)
+        {
+            NativeMethods.ClipCursorNull(0);
+            return;
+        }
+        if (_relativeMouse && !IsFullscreen)
+        {
+            if (!NativeMethods.GetWindowRect(_hwnd, out var window)) return;
+            if (window.Right - window.Left > 8 && window.Bottom - window.Top > 8)
+                NativeMethods.ClipCursor(ref window);
             return;
         }
         if (!TryVideoScreenRect(out var rect)) return;
@@ -991,7 +1106,82 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
 
     private void ApplyLocalCursor()
     {
-        VideoImage.Cursor = CursorToggle.IsChecked == true ? Cursors.None : Cursors.Arrow;
+        var hide = CursorToggle.IsChecked == true
+            || (_relativeMouse && _mouseCapture && !FullscreenBar.IsOpen);
+        VideoImage.Cursor = hide ? Cursors.None : Cursors.Arrow;
+        Cursor = FullscreenBar.IsOpen ? Cursors.Arrow : null;
+    }
+
+    private void ApplyMouseModeUi()
+    {
+        if (_closed) return;
+        var relative = _session?.RelativeMouse == true;
+        var entered = relative && !_relativeMouse;
+        var left = !relative && _relativeMouse;
+        var readyNow = relative && _inputReady && !_relativeUiReady;
+        _relativeMouse = relative;
+        _relativeUiReady = relative && _inputReady;
+        RelativeMouseToggle.IsChecked = BarRelativeMouseToggle.IsChecked = _relativeMouse;
+        if (entered) _haveRelativePos = false;
+        if ((entered || readyNow) && _inputReady)
+        {
+            _captureBeforeRelative = _mouseCapture;
+            if (!_mouseCapture)
+            {
+                _relativeForcedCapture = true;
+                SetMouseCapture(true);
+            }
+            ShowToast("Relative mouse is on. Move to the toolbar or the top edge for controls; Ctrl+Alt+Home releases the mouse.");
+        }
+        if (left)
+        {
+            if (_relativeForcedCapture) SetMouseCapture(_captureBeforeRelative);
+            _relativeForcedCapture = false;
+        }
+        ApplyLocalCursor();
+        if (_mouseCapture) UpdateClip();
+    }
+
+    private async Task RefreshMouseModeAsync()
+    {
+        if (_session == null || _closed) return;
+        try { await _session.RefreshMouseDevicesAsync(); }
+        catch (Exception ex) { Log.Info($"Mouse mode refresh failed: {ex.Message}"); }
+    }
+
+    private async void OnRelativeMouseToggleClick(object sender, RoutedEventArgs e)
+    {
+        var want = ((ToggleButton)sender).IsChecked == true;
+        RelativeMouseToggle.IsChecked = BarRelativeMouseToggle.IsChecked = want;
+        if (_session == null || !_inputReady)
+        {
+            RelativeMouseToggle.IsChecked = BarRelativeMouseToggle.IsChecked = _relativeMouse;
+            ShowToast("Connect to the JetKVM before changing the mouse mode.");
+            return;
+        }
+        var mice = _session.UsbMice;
+        var needsUsb = mice != null && (want ? !mice.Relative : !mice.Absolute);
+        if (needsUsb && System.Windows.MessageBox.Show(this,
+                "The JetKVM needs to turn that USB mouse on. The target will reconnect its USB devices. Continue?",
+                "JetKVM", System.Windows.MessageBoxButton.OKCancel, MessageBoxImage.Question) != System.Windows.MessageBoxResult.OK)
+        {
+            RelativeMouseToggle.IsChecked = BarRelativeMouseToggle.IsChecked = _relativeMouse;
+            return;
+        }
+        try
+        {
+            await _session.EnsureMouseModeAsync(want);
+            ApplyMouseModeUi();
+            if (!want)
+                ShowToast("Absolute mouse is on. The cursor follows this PC's pointer again.");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Mouse mode change failed", ex);
+            ShowToast(ex.Message);
+            ApplyMouseModeUi();
+        }
+        if (IsActive) VideoImage.Focus();
     }
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
@@ -1072,21 +1262,31 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         return false;
     }
 
-    private void OnVideoMouseEnter(object sender, MouseEventArgs e) => ApplyLocalCursor();
+    private void OnVideoMouseEnter(object sender, MouseEventArgs e)
+    {
+        _haveRelativePos = false;
+        ApplyLocalCursor();
+    }
 
-    private void OnVideoMouseMove(object sender, MouseEventArgs e) => SendMouse(e);
+    private void OnVideoMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_relativeMouse) SendRelativeMouse(e);
+        else SendMouse(e);
+    }
 
     private void OnVideoMouseDown(object sender, MouseButtonEventArgs e)
     {
         Focus();
         VideoImage.Focus();
         VideoImage.CaptureMouse();
-        SendMouse(e);
+        if (_relativeMouse) SendRelativeMouse(e);
+        else SendMouse(e);
     }
 
     private void OnVideoMouseUp(object sender, MouseButtonEventArgs e)
     {
-        SendMouse(e);
+        if (_relativeMouse) SendRelativeMouse(e);
+        else SendMouse(e);
         if (e.LeftButton == MouseButtonState.Released && e.RightButton == MouseButtonState.Released
             && e.MiddleButton == MouseButtonState.Released)
             VideoImage.ReleaseMouseCapture();
@@ -1094,6 +1294,7 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
 
     private void OnVideoMouseLeave(object sender, MouseEventArgs e)
     {
+        _haveRelativePos = false;
         if (!VideoImage.IsMouseCaptured)
             ReleasePointer();
     }
@@ -1113,13 +1314,87 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
     private void SendMouse(MouseEventArgs e)
     {
         if (_session == null || _videoWidth <= 0 || VideoImage.ActualWidth <= 0) return;
+        if (FullscreenBar.IsOpen) return;
         var pos = e.GetPosition(VideoImage);
         MapToHid(pos, out var x, out var y);
+        _session.SendPointer(x, y, ReadButtons(e));
+    }
+
+    private void SendRelativeMouse(MouseEventArgs e)
+    {
+        if (_session == null || !_inputReady) return;
+        if (FullscreenBar.IsOpen) return;
+        if (_recenteringRelative)
+        {
+            _recenteringRelative = false;
+            RememberRelativePos();
+            return;
+        }
+        if (!NativeMethods.GetCursorPos(out var pt)) return;
+        var buttons = ReadButtons(e);
+        if (!_haveRelativePos)
+        {
+            _relativeX = pt.X;
+            _relativeY = pt.Y;
+            _haveRelativePos = true;
+            _session.SendRelativeMouse(0, 0, buttons);
+            return;
+        }
+        var dx = pt.X - _relativeX;
+        var dy = pt.Y - _relativeY;
+        _relativeX = pt.X;
+        _relativeY = pt.Y;
+        if (dx != 0 || dy != 0 || buttons != _buttons)
+            _session.SendRelativeMouse(dx, dy, buttons);
+        RecenterRelativeCursorIfNeeded(pt);
+    }
+
+    private byte ReadButtons(MouseEventArgs e)
+    {
         _buttons = 0;
         if (e.LeftButton == MouseButtonState.Pressed) _buttons |= 1;
         if (e.RightButton == MouseButtonState.Pressed) _buttons |= 2;
         if (e.MiddleButton == MouseButtonState.Pressed) _buttons |= 4;
-        _session.SendPointer(x, y, _buttons);
+        return _buttons;
+    }
+
+    private void RememberRelativePos()
+    {
+        if (!NativeMethods.GetCursorPos(out var pt)) return;
+        _relativeX = pt.X;
+        _relativeY = pt.Y;
+        _haveRelativePos = true;
+    }
+
+    private void RecenterRelativeCursorIfNeeded(NativeMethods.POINT pt)
+    {
+        if (!_mouseCapture || FullscreenBar.IsOpen) return;
+        if (!TryVideoScreenRect(out var rect)) return;
+        // Once the pointer has left the picture for the toolbar or title bar, leave it there.
+        if (pt.X < rect.Left || pt.X >= rect.Right || pt.Y < rect.Top || pt.Y >= rect.Bottom)
+            return;
+        const int margin = 24;
+        var nearLeft = pt.X <= rect.Left + margin;
+        var nearRight = pt.X >= rect.Right - margin;
+        var nearTop = pt.Y <= rect.Top + margin;
+        var nearBottom = pt.Y >= rect.Bottom - margin;
+        if (!nearLeft && !nearRight && !nearTop && !nearBottom) return;
+        // Windowed: the top edge is the way back to the toolbar. Full screen: the top
+        // centre is the hover zone that opens the control bar.
+        if (nearTop && !IsFullscreen) return;
+        if (IsFullscreen && nearTop)
+        {
+            var mi = new NativeMethods.MONITORINFO { cbSize = Marshal.SizeOf<NativeMethods.MONITORINFO>() };
+            if (NativeMethods.GetMonitorInfo(NativeMethods.MonitorFromWindow(_hwnd, NativeMethods.MONITOR_DEFAULTTONEAREST), ref mi)
+                && InFullscreenBarZone(pt, mi.rcMonitor))
+                return;
+        }
+        var cx = (rect.Left + rect.Right) / 2;
+        var cy = (rect.Top + rect.Bottom) / 2;
+        _recenteringRelative = true;
+        NativeMethods.SetCursorPos(cx, cy);
+        _relativeX = cx;
+        _relativeY = cy;
     }
 
     private void MapToHid(Point pos, out int x, out int y)

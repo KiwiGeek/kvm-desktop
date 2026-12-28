@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using JetKVM.Desktop.Native;
 using SIPSorcery.Media;
 using SIPSorceryMedia.Abstractions;
@@ -136,6 +137,36 @@ public class NativeSpikeTests
         Assert.Equal(0x7F, bytes[7]);
         Assert.Equal(0xFF, bytes[8]);
         Assert.Equal(1, bytes[9]);
+    }
+
+    [Fact]
+    public void RelativeMouseReportUsesHidRpcLayout()
+    {
+        var bytes = HidProtocol.Mouse(-3, 4, 1);
+        Assert.Equal(new byte[] { 0x06, 0xFD, 0x04, 0x01 }, bytes);
+        Assert.Equal([(0, 0)], HidProtocol.RelativeSteps(0, 0));
+        Assert.Equal([(127, -20), (73, 0)], HidProtocol.RelativeSteps(200, -20));
+        Assert.Equal([(127, 0), (73, 0)], HidProtocol.RelativeSteps(200, 0));
+        Assert.Equal([(-127, 0), (-73, 0)], HidProtocol.RelativeSteps(-200, 0));
+    }
+
+    [Fact]
+    public void UsbMouseDevicesReadsFirmwareJson()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"keyboard":true,"absolute_mouse":true,"relative_mouse":false,"mass_storage":true}
+            """);
+        Assert.True(UsbMouseDevices.TryParse(doc.RootElement, out var mice));
+        Assert.True(mice.Absolute);
+        Assert.False(mice.Relative);
+        Assert.False(mice.RelativeOnly);
+        var updated = mice.WithMice(absolute: false, relative: true);
+        Assert.False(updated["absolute_mouse"]!.GetValue<bool>());
+        Assert.True(updated["relative_mouse"]!.GetValue<bool>());
+        Assert.True(updated["keyboard"]!.GetValue<bool>());
+        var payload = System.Text.Json.JsonSerializer.Serialize(new { devices = updated });
+        Assert.Contains("\"relative_mouse\":true", payload);
+        Assert.Contains("\"keyboard\":true", payload);
     }
 
     [Fact]

@@ -10,6 +10,7 @@ public static class HidProtocol
     public const byte PointerReport = 0x03;
     public const byte WheelReport = 0x04;
     public const byte KeypressReport = 0x05;
+    public const byte MouseReport = 0x06;
     public const byte CancelKeyboardMacro = 0x08;
     public const byte KeepAlive = 0x09;
     public const byte TypeText = 0x0A;
@@ -138,6 +139,26 @@ public static class HidProtocol
     }
 
     public static byte[] Wheel(sbyte dy, sbyte dx) => [WheelReport, (byte)dy, (byte)dx];
+
+    public static byte[] Mouse(sbyte dx, sbyte dy, byte buttons) => [MouseReport, (byte)dx, (byte)dy, buttons];
+
+    /// <summary>Split a relative move into HID int8 steps. A zero move still yields one button report.</summary>
+    public static IEnumerable<(sbyte Dx, sbyte Dy)> RelativeSteps(int dx, int dy)
+    {
+        if (dx == 0 && dy == 0)
+        {
+            yield return (0, 0);
+            yield break;
+        }
+        while (dx != 0 || dy != 0)
+        {
+            var stepX = (sbyte)Math.Clamp(dx, -127, 127);
+            var stepY = (sbyte)Math.Clamp(dy, -127, 127);
+            yield return (stepX, stepY);
+            dx -= stepX;
+            dy -= stepY;
+        }
+    }
 
     public static byte[] KeepAliveMessage() => [KeepAlive];
 
