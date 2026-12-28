@@ -39,6 +39,7 @@ internal sealed class NativeJetKvmSession : IDisposable
     private RTCDataChannel? _guestTerminal;
     private JetRpc? _rpc;
     private string? _guestTerminalCloseReason;
+    private CookieContainer? _authCookies;
     private CancellationTokenSource? _cts;
     private Timer? _keepAlive;
     private bool _hidReady;
@@ -84,6 +85,7 @@ internal sealed class NativeJetKvmSession : IDisposable
         OsServices?.Connected == true || GuestClipboardRead || GuestClipboardWrite || GuestFileReceive;
     public bool LastCopyTruncated => _lastCopyTruncated;
     public bool? DeviceAudioEnabled { get; private set; }
+    public Uri DeviceBaseUri => _device.BaseUri;
     public string AudioCodec => _audio.Codec;
 
     public async Task StartAsync(string? typedPassword = null)
@@ -122,6 +124,7 @@ internal sealed class NativeJetKvmSession : IDisposable
                 }
                 foreach (var c in login.Cookies) cookies.Add(baseUri, c);
             }
+            _authCookies = cookies;
 
             var offerH265 = !_forceH264 && VideoCodecChoice.OfferH265;
             _h265Tried = offerH265;
@@ -609,6 +612,65 @@ internal sealed class NativeJetKvmSession : IDisposable
             }
             _guestOp.Release();
         }
+    }
+
+    /// <summary>Calls a device setting over the live session. Arguments and results are not logged.</summary>
+    public Task<JsonElement> CallDeviceAsync(string method, object? args = null, TimeSpan? timeout = null, CancellationToken ct = default) =>
+        RpcAsync(method, args ?? new Dictionary<string, object?>(), timeout ?? TimeSpan.FromSeconds(8), ct);
+
+    public async Task<JsonElement> TryCallDeviceAsync(string method, object? args = null, TimeSpan? timeout = null, CancellationToken ct = default)
+    {
+        try
+        {
+            return await CallDeviceAsync(method, args, timeout, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException)
+        {
+            return default;
+        }
+    }
+
+    public Task<string?> GetDeviceAuthModeAsync(CancellationToken ct = default)
+    {
+        var cookies = _authCookies;
+        if (cookies == null) return Task.FromResult<string?>(null);
+        return JetKvmApi.GetAuthModeAsync(_device.BaseUri, cookies, ct);
+    }
+
+    /// <summary>Updates the device password and renews the session cookie. Passwords are not logged.</summary>
+    public async Task<string?> UpdateDevicePasswordAsync(string oldPassword, string newPassword, CancellationToken ct = default)
+    {
+        var cookies = RequireAuthCookies();
+        var error = await JetKvmApi.UpdatePasswordAsync(_device.BaseUri, cookies, oldPassword, newPassword, ct).ConfigureAwait(false);
+        if (error != null) return error;
+        return await RenewAuthCookieAsync(newPassword, ct).ConfigureAwait(false);
+    }
+
+    public async Task<string?> CreateDevicePasswordAsync(string password, CancellationToken ct = default)
+    {
+        var cookies = RequireAuthCookies();
+        var error = await JetKvmApi.CreatePasswordAsync(_device.BaseUri, cookies, password, ct).ConfigureAwait(false);
+        if (error != null) return error;
+        return await RenewAuthCookieAsync(password, ct).ConfigureAwait(false);
+    }
+
+    public async Task<string?> DeleteDevicePasswordAsync(string password, CancellationToken ct = default)
+    {
+        var cookies = RequireAuthCookies();
+        return await JetKvmApi.DeletePasswordAsync(_device.BaseUri, cookies, password, ct).ConfigureAwait(false);
+    }
+
+    private CookieContainer RequireAuthCookies() =>
+        _authCookies ?? throw new InvalidOperationException("Sign in to the JetKVM before changing access settings.");
+
+    private async Task<string?> RenewAuthCookieAsync(string password, CancellationToken ct)
+    {
+        var login = await JetKvmApi.LoginAsync(_device.BaseUri, password, ct).ConfigureAwait(false);
+        if (!login.Success) return login.Error ?? "The password changed, but signing in again failed.";
+        var cookies = new CookieContainer();
+        foreach (var cookie in login.Cookies) cookies.Add(_device.BaseUri, cookie);
+        _authCookies = cookies;
+        return null;
     }
 
     private async Task<JsonElement> RpcAsync(string method, object? args, TimeSpan timeout, CancellationToken ct)
@@ -1242,6 +1304,7 @@ internal sealed class NativeJetKvmSession : IDisposable
         _decodeThread = null;
         while (_encoded.TryDequeue(out _)) { }
         ClosePeer();
+        _authCookies = null;
         try { _ws?.Dispose(); } catch { /* ignore */ }
         _ws = null;
         _cts?.Dispose();

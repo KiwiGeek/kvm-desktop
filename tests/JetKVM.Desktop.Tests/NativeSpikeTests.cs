@@ -260,6 +260,26 @@ public class NativeSpikeTests
     }
 
     [Fact]
+    public void DeviceSettingsJsonReadsLayoutsEdidAndUpdateStatus()
+    {
+        using var layouts = System.Text.Json.JsonDocument.Parse("""[{"id":"en-US","name":"English (US)"},{"id":"de-DE","name":"German"}]""");
+        var parsed = DeviceSettingsJson.KeyboardLayouts(layouts.RootElement);
+        Assert.Equal(2, parsed.Count);
+        Assert.Equal("German", parsed[1].Name);
+
+        using var presets = System.Text.Json.JsonDocument.Parse("""[{"name":"1080p","edid":"00ffffffffffff00"}]""");
+        Assert.Equal("1080p", DeviceSettingsJson.EdidPresets(presets.RootElement)[0].Name);
+
+        using var update = System.Text.Json.JsonDocument.Parse("""
+            {"local":{"appVersion":"0.4.0","systemVersion":"0.2.0"},"remote":{"appVersion":"0.4.1","systemVersion":"0.2.0"},"appUpdateAvailable":true,"systemUpdateAvailable":false}
+            """);
+        var offer = DeviceSettingsJson.ParseUpdate(update.RootElement);
+        Assert.True(offer.Available);
+        Assert.Contains("0.4.1", offer.Describe());
+        Assert.DoesNotContain("password", offer.Describe(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void TerminalLookMapsAmberAndGreenWithoutLosingIntensity()
     {
         Assert.Equal(TerminalPhosphor.Amber, TerminalLook.Parse("amber"));
