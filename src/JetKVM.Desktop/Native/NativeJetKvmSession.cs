@@ -19,13 +19,14 @@ internal sealed class NativeSessionStatus
 
 /// <summary>
 /// Native WebRTC session to a JetKVM: login cookie, signaling WebSocket, H.265/H.264 video,
-/// HID data channels. If H.265 is offered but never decodes, reconnects with H.264 only.
+/// HDMI audio, HID data channels. If H.265 is offered but never decodes, reconnects with H.264 only.
 /// </summary>
 internal sealed class NativeJetKvmSession : IDisposable
 {
     private readonly Device _device;
     private readonly object _gate = new();
     private readonly MfVideoDecoder _decoder = new();
+    private readonly HdmiAudioPlayer _audio = new();
     private readonly ConcurrentQueue<(byte[] Frame, VideoFormat Format)> _encoded = new();
     private readonly AutoResetEvent _frameSignal = new(false);
     private readonly List<RTCIceCandidateInit> _heldRemoteIce = [];
@@ -34,9 +35,16 @@ internal sealed class NativeJetKvmSession : IDisposable
     private RTCPeerConnection? _pc;
     private RTCDataChannel? _hid;
     private RTCDataChannel? _hidOrdered;
+    private RTCDataChannel? _rpcChannel;
+    private JetRpc? _rpc;
     private CancellationTokenSource? _cts;
     private Timer? _keepAlive;
     private bool _hidReady;
+    private byte _macroRun;
+    private byte _macroStarted;
+    private TaskCompletionSource<bool>? _macroDone;
+    private readonly SemaphoreSlim _guestOp = new(1, 1);
+    private bool _lastCopyTruncated;
     private bool _forceH264;
     private bool _h265Tried;
     private bool _gotFrame;
@@ -46,6 +54,7 @@ internal sealed class NativeJetKvmSession : IDisposable
     private int _frames;
     private int _encodedFrames;
     private int _decodeMisses;
+    private int _audioFrames;
     private byte _buttons;
     private int _lastX = 16384;
     private int _lastY = 16384;
@@ -56,8 +65,21 @@ internal sealed class NativeJetKvmSession : IDisposable
     public event Action<NativeSessionStatus>? StatusChanged;
     public event Action<DecodedPicture, string>? FrameReady;
     public event Action? NeedPassword;
-
+    public event Action? GuestServicesChanged;
+    public event Action? OsServicesChanged;
     public string CodecLabel { get; private set; } = "";
+    public bool GuestClipboardRead { get; private set; }
+    public bool GuestClipboardWrite { get; private set; }
+    public bool GuestClipboardPrimary { get; private set; }
+    public string GuestOs { get; private set; } = "";
+    public bool GuestFileReceive { get; private set; }
+    public OsServicesStatus? OsServices { get; private set; }
+    public OsServicesSettings? OsServicesSettings { get; private set; }
+    public bool HasOsServices =>
+        OsServices?.Connected == true || GuestClipboardRead || GuestClipboardWrite || GuestFileReceive;
+    public bool LastCopyTruncated => _lastCopyTruncated;
+    public bool? DeviceAudioEnabled { get; private set; }
+    public string AudioCodec => _audio.Codec;
 
     public async Task StartAsync(string? typedPassword = null)
     {
@@ -171,6 +193,446 @@ internal sealed class NativeJetKvmSession : IDisposable
 
     public void ReleaseButtons() => SendPointer(_lastX, _lastY, 0);
 
+    public async Task<string> PasteAsync(string text, CancellationToken ct = default)
+    {
+        if (string.IsNullOrEmpty(text)) return "empty";
+        if (!await _guestOp.WaitAsync(0, ct).ConfigureAwait(false))
+            throw new InvalidOperationException("Another clipboard or file transfer is already running.");
+        try
+        {
+            await WaitForHidAsync(ct).ConfigureAwait(false);
+            if (_rpc?.IsOpen == true && FitsGuestClipboard(text))
+            {
+                try
+                {
+                    var result = await _rpc.CallAsync("guestClipboardSet", new { text }, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+                    var status = result.ValueKind == JsonValueKind.Object && result.TryGetProperty("status", out var s) ? s.GetString() : null;
+                    if (status == "ok")
+                    {
+                        ResetKeyboard();
+                        await Task.Delay(40, ct).ConfigureAwait(false);
+                        await SendPasteShortcutAsync(ct).ConfigureAwait(false);
+                        return "guest";
+                    }
+                    if (status is "denied" or "failed" or "empty")
+                        return status!;
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException)
+                {
+                    if (ct.IsCancellationRequested) throw;
+                    Log.Info("Guest clipboard paste unavailable; typing instead");
+                }
+            }
+            await TypeTextAsync(text, paste: true, ct).ConfigureAwait(false);
+            return "typed";
+        }
+        finally
+        {
+            _guestOp.Release();
+        }
+    }
+
+    public async Task<string?> CopyAsync(CancellationToken ct = default)
+    {
+        _lastCopyTruncated = false;
+        if (_rpc?.IsOpen != true || !GuestClipboardRead)
+            throw new InvalidOperationException("Copying from the target needs the JetKVM OS Services app running on the target computer.");
+        if (!await _guestOp.WaitAsync(0, ct).ConfigureAwait(false))
+            throw new InvalidOperationException("Another clipboard or file transfer is already running.");
+        try
+        {
+            await WaitForHidAsync(ct).ConfigureAwait(false);
+            ResetKeyboard();
+            await Task.Delay(40, ct).ConfigureAwait(false);
+            await SendCopyShortcutAsync(ct).ConfigureAwait(false);
+            await Task.Delay(250, ct).ConfigureAwait(false);
+            var result = await _rpc.CallAsync("guestClipboardGet", new { }, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+            var status = result.ValueKind == JsonValueKind.Object && result.TryGetProperty("status", out var s) ? s.GetString() : null;
+            if (status == "empty") return "";
+            if (status != "ok")
+                throw new InvalidOperationException(status == "denied" ? "The target refused to share its clipboard." : "The target did not return clipboard text.");
+            _lastCopyTruncated = result.TryGetProperty("truncated", out var trunc) && trunc.ValueKind == JsonValueKind.True;
+            return result.TryGetProperty("text", out var text) ? text.GetString() ?? "" : "";
+        }
+        finally
+        {
+            _guestOp.Release();
+        }
+    }
+
+    public async Task SendFilesAsync(IReadOnlyList<string> paths, IProgress<string>? progress, CancellationToken ct = default)
+    {
+        if (_rpc?.IsOpen != true || _pc == null)
+            throw new InvalidOperationException("The session is not connected.");
+        if (!GuestFileReceive)
+            throw new InvalidOperationException("The target isn't accepting files. File transfer needs the JetKVM OS Services app on the target with file transfer turned on.");
+
+        var files = new List<FileInfo>();
+        foreach (var path in paths)
+        {
+            if (Directory.Exists(path))
+                throw new InvalidOperationException("Folders can't be sent. Drop the files inside the folder instead.");
+            var info = new FileInfo(path);
+            if (!info.Exists) continue;
+            if (!HidProtocol.IsGuestFileName(info.Name))
+                throw new InvalidOperationException($"The target can't receive a file named {info.Name}.");
+            files.Add(info);
+        }
+        if (files.Count == 0) throw new InvalidOperationException("No files to send.");
+        if (files.Count > 256) throw new InvalidOperationException("A drop can include at most 256 files.");
+        if (!await _guestOp.WaitAsync(0, ct).ConfigureAwait(false))
+            throw new InvalidOperationException("Another clipboard or file transfer is already running.");
+
+        RTCDataChannel? channel = null;
+        try
+        {
+            var drop = new
+            {
+                files = files.Select(f => new { name = f.Name, size = f.Length }).ToArray(),
+            };
+            var result = await _rpc.CallAsync("guestFileDrop", new { drop }, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+            var channelName = result.GetProperty("channel").GetString() ?? throw new InvalidOperationException("The device did not open a file channel.");
+            var transfers = result.GetProperty("transfers").EnumerateArray().Select(t => t.GetUInt32()).ToArray();
+            if (transfers.Length != files.Count)
+                throw new InvalidOperationException("The device returned a different number of file transfers.");
+
+            channel = await _pc.createDataChannel(channelName, null).ConfigureAwait(false);
+            var credit = new ConcurrentDictionary<uint, long>();
+            var creditPulse = new ConcurrentDictionary<uint, TaskCompletionSource>();
+            var done = new ConcurrentDictionary<uint, TaskCompletionSource<string>>();
+            foreach (var id in transfers)
+            {
+                credit[id] = 0;
+                creditPulse[id] = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                done[id] = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+            var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (channel.readyState == RTCDataChannelState.open) opened.TrySetResult();
+            channel.onopen += () => opened.TrySetResult();
+            channel.onmessage += (_, _, data) =>
+            {
+                if (data.Length == 0 || data[0] != (byte)'{') return;
+                try
+                {
+                    using var doc = JsonDocument.Parse(Encoding.UTF8.GetString(data));
+                    var root = doc.RootElement;
+                    var type = root.TryGetProperty("type", out var t) ? t.GetString() : null;
+                    var transfer = root.TryGetProperty("transfer", out var tr) ? tr.GetUInt32() : 0u;
+                    if (type == "credit" && root.TryGetProperty("bytes", out var bytes))
+                    {
+                        credit.AddOrUpdate(transfer, bytes.GetInt64(), (_, current) => current + bytes.GetInt64());
+                        if (creditPulse.TryGetValue(transfer, out var pulse))
+                            pulse.TrySetResult();
+                    }
+                    else if (type == "done" && done.TryGetValue(transfer, out var waiter))
+                    {
+                        var status = root.TryGetProperty("status", out var st) ? st.GetString() ?? "failed" : "failed";
+                        waiter.TrySetResult(status);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("File channel message failed", ex);
+                }
+            };
+            channel.onclose += () =>
+            {
+                foreach (var waiter in done.Values)
+                    waiter.TrySetCanceled(ct);
+                foreach (var pulse in creditPulse.Values)
+                    pulse.TrySetCanceled(ct);
+            };
+
+            using var openCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            openCts.CancelAfter(TimeSpan.FromSeconds(10));
+            await opened.Task.WaitAsync(openCts.Token).ConfigureAwait(false);
+
+            for (var i = 0; i < files.Count; i++)
+            {
+                var file = files[i];
+                var transfer = transfers[i];
+                progress?.Report(files.Count == 1 ? $"Sending {file.Name}…" : $"Sending {file.Name} ({i + 1}/{files.Count})…");
+                await SendOneFileAsync(channel, file, transfer, credit, creditPulse, done[transfer], ct).ConfigureAwait(false);
+                var status = await done[transfer].Task.WaitAsync(TimeSpan.FromMinutes(2), ct).ConfigureAwait(false);
+                if (status != "ok")
+                    throw new InvalidOperationException($"The target did not accept {file.Name} ({status}).");
+            }
+        }
+        finally
+        {
+            if (channel != null)
+            {
+                try { channel.close(); } catch { /* ignore */ }
+            }
+            _guestOp.Release();
+        }
+    }
+
+    private static async Task SendOneFileAsync(
+        RTCDataChannel channel,
+        FileInfo file,
+        uint transfer,
+        ConcurrentDictionary<uint, long> credit,
+        ConcurrentDictionary<uint, TaskCompletionSource> creditPulse,
+        TaskCompletionSource<string> done,
+        CancellationToken ct)
+    {
+        const int chunk = 32 * 1024;
+        const int highWater = 96 * 1024;
+        if (file.Length == 0) return;
+
+        await using var stream = file.OpenRead();
+        var buffer = new byte[chunk];
+        long sent = 0;
+        var stalled = DateTime.UtcNow;
+        while (sent < file.Length)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (done.Task.IsCompleted) return;
+            var available = credit.GetValueOrDefault(transfer);
+            if (available <= 0)
+            {
+                if (DateTime.UtcNow - stalled > TimeSpan.FromSeconds(20))
+                    throw new InvalidOperationException($"The target stopped accepting {file.Name}.");
+                var pulse = creditPulse.GetOrAdd(transfer, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+                try { await Task.WhenAny(pulse.Task, Task.Delay(50, ct), done.Task).ConfigureAwait(false); }
+                catch (OperationCanceledException) { ct.ThrowIfCancellationRequested(); }
+                if (pulse.Task.IsCompleted)
+                    creditPulse[transfer] = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                continue;
+            }
+            stalled = DateTime.UtcNow;
+            var want = (int)Math.Min(buffer.Length, Math.Min(available, file.Length - sent));
+            var read = await stream.ReadAsync(buffer.AsMemory(0, want), ct).ConfigureAwait(false);
+            if (read == 0) break;
+            while (channel.bufferedAmount > highWater)
+            {
+                if (channel.readyState != RTCDataChannelState.open)
+                    throw new InvalidOperationException("The file channel closed.");
+                await Task.Delay(10, ct).ConfigureAwait(false);
+            }
+            channel.send(HidProtocol.FileChunk(transfer, buffer.AsSpan(0, read)));
+            credit.AddOrUpdate(transfer, 0, (_, current) => Math.Max(0, current - read));
+            sent += read;
+        }
+    }
+
+    public async Task<OsServicesSettings> GetOsServicesSettingsAsync(CancellationToken ct = default)
+    {
+        if (_rpc?.IsOpen != true)
+            throw new InvalidOperationException("The device RPC channel is not open.");
+        var result = await _rpc.CallAsync("getOsServicesSettings", new { }, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
+        var settings = OsServicesSettings.Parse(result);
+        ApplyOsServicesSettings(settings);
+        return settings;
+    }
+
+    public async Task<OsServicesSettings> SetOsServicesSettingAsync(string field, bool value, CancellationToken ct = default)
+    {
+        if (_rpc?.IsOpen != true)
+            throw new InvalidOperationException("The device RPC channel is not open.");
+        var timeout = field == "enabled" ? TimeSpan.FromSeconds(20) : TimeSpan.FromSeconds(8);
+        var result = await _rpc.CallAsync(
+            "setOsServicesSettings",
+            new Dictionary<string, object?>
+            {
+                ["settings"] = new Dictionary<string, object?> { [field] = value },
+            },
+            timeout,
+            ct).ConfigureAwait(false);
+        var settings = OsServicesSettings.Parse(result);
+        ApplyOsServicesSettings(settings);
+        await RefreshGuestStateAsync().ConfigureAwait(false);
+        return settings;
+    }
+
+    private async Task RefreshGuestStateAsync()
+    {
+        try
+        {
+            if (_rpc?.IsOpen != true) return;
+            var ct = _cts?.Token ?? CancellationToken.None;
+            var state = await _rpc.CallAsync("getVideoState", new { }, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
+            ApplyVideoState(state);
+            try
+            {
+                await GetOsServicesSettingsAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Log.Info($"OS Services settings unavailable: {ex.Message}");
+            }
+            try
+            {
+                var deviceAudio = await GetAudioConfigAsync(ct).ConfigureAwait(false);
+                if (_device.AudioEnabled && !deviceAudio)
+                    await SetDeviceAudioEnabledAsync(true, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Log.Info($"Audio config unavailable: {ex.Message}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Info($"Guest service state unavailable: {ex.Message}");
+        }
+    }
+
+    private void OnRpcEvent(string method, JsonElement parms)
+    {
+        if (method == "videoInputState") ApplyVideoState(parms);
+        else if (method == "osServicesSettings") ApplyOsServicesSettingsEvent(parms);
+    }
+
+    private void ApplyOsServicesSettingsEvent(JsonElement parms)
+    {
+        try
+        {
+            var settingsEl = parms.ValueKind == JsonValueKind.Object && parms.TryGetProperty("settings", out var nested)
+                ? nested
+                : parms;
+            ApplyOsServicesSettings(OsServicesSettings.Parse(settingsEl));
+        }
+        catch (Exception ex)
+        {
+            Log.Info($"OS Services settings event ignored: {ex.Message}");
+        }
+    }
+
+    private void ApplyOsServicesSettings(OsServicesSettings settings)
+    {
+        OsServicesSettings = settings;
+        OsServicesChanged?.Invoke();
+    }
+
+    private void ApplyVideoState(JsonElement state)
+    {
+        if (state.ValueKind != JsonValueKind.Object) return;
+        var read = false;
+        var write = false;
+        var primary = false;
+        var os = "";
+        var files = false;
+        if (state.TryGetProperty("guestClipboard", out var clip) && clip.ValueKind == JsonValueKind.Object)
+        {
+            read = clip.TryGetProperty("read", out var r) && r.ValueKind == JsonValueKind.True;
+            write = clip.TryGetProperty("write", out var w) && w.ValueKind == JsonValueKind.True;
+            primary = clip.TryGetProperty("primary", out var p) && p.ValueKind == JsonValueKind.True;
+            os = clip.TryGetProperty("os", out var o) ? o.GetString() ?? "" : "";
+        }
+        if (state.TryGetProperty("guestFile", out var file) && file.ValueKind == JsonValueKind.Object)
+            files = file.TryGetProperty("receive", out var rec) && rec.ValueKind == JsonValueKind.True;
+        GuestClipboardRead = read;
+        GuestClipboardWrite = write;
+        GuestClipboardPrimary = primary;
+        GuestOs = os;
+        GuestFileReceive = files;
+        OsServices = OsServicesStatus.Parse(state);
+        Log.Info($"Guest services clipboardRead={read} clipboardWrite={write} files={files} os={os} osServicesConnected={OsServices?.Connected == true}");
+        GuestServicesChanged?.Invoke();
+        OsServicesChanged?.Invoke();
+    }
+
+    private async Task WaitForHidAsync(CancellationToken ct)
+    {
+        for (var i = 0; i < 50 && !_hidReady; i++)
+            await Task.Delay(100, ct).ConfigureAwait(false);
+        if (!_hidReady)
+            throw new InvalidOperationException("The keyboard channel is not ready yet.");
+    }
+
+    private static bool FitsGuestClipboard(string text)
+    {
+        if (Encoding.UTF8.GetByteCount(text) > 65528) return false;
+        return Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(text)) <= 160 * 1024 - 256;
+    }
+
+    private void ResetKeyboard() => SendHid(HidProtocol.KeyboardReset(), reliable: true);
+
+    private async Task SendPasteShortcutAsync(CancellationToken ct)
+    {
+        if (GuestOs == "macos")
+            await TapAsync("MetaLeft", "KeyV", ct).ConfigureAwait(false);
+        else if (GuestClipboardPrimary)
+            await TapAsync("ShiftLeft", "Insert", ct).ConfigureAwait(false);
+        else
+            await TapAsync("ControlLeft", "KeyV", ct).ConfigureAwait(false);
+    }
+
+    private async Task SendCopyShortcutAsync(CancellationToken ct)
+    {
+        if (GuestOs == "macos")
+            await TapAsync("MetaLeft", "KeyC", ct).ConfigureAwait(false);
+        else if (GuestOs == "linux")
+            await TapAsync("ControlLeft", "Insert", ct).ConfigureAwait(false);
+        else
+            await TapAsync("ControlLeft", "KeyC", ct).ConfigureAwait(false);
+    }
+
+    private async Task TapAsync(string modifier, string key, CancellationToken ct)
+    {
+        SendKey(modifier, press: true);
+        SendKey(key, press: true);
+        await Task.Delay(20, ct).ConfigureAwait(false);
+        SendKey(key, press: false);
+        SendKey(modifier, press: false);
+    }
+
+    private async Task TypeTextAsync(string text, bool paste, CancellationToken ct)
+    {
+        var normalized = text.Replace("\r\n", "\n").Replace('\r', '\n').Normalize(NormalizationForm.FormC);
+        if (Encoding.UTF8.GetByteCount(normalized) > 1 << 20)
+            throw new InvalidOperationException("The text is larger than the 1 MiB paste limit.");
+        var pieces = ChunkText(normalized, 512);
+        if (pieces.Count == 0) return;
+        _macroRun = (byte)(_macroRun % 255 + 1);
+        var run = _macroRun;
+        _macroStarted = 0;
+        _macroDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        for (var i = 0; i < pieces.Count; i++)
+        {
+            byte flags = 0;
+            if (paste) flags |= HidProtocol.TypeTextPaste;
+            if (i == 0) flags |= HidProtocol.TypeTextFirst;
+            if (i == pieces.Count - 1) flags |= HidProtocol.TypeTextLast;
+            SendHid(HidProtocol.TypeTextMessage(pieces[i], flags, run, 20), reliable: true);
+        }
+        var timeout = TimeSpan.FromSeconds(Math.Clamp(8 + normalized.Length * 0.06, 8, 120));
+        try
+        {
+            if (!await _macroDone.Task.WaitAsync(timeout, ct).ConfigureAwait(false))
+                throw new InvalidOperationException("The paste did not finish on the device.");
+        }
+        catch (TimeoutException)
+        {
+            SendHid(HidProtocol.CancelMacroMessage(), reliable: true);
+            throw new InvalidOperationException("The paste did not finish on the device.");
+        }
+    }
+
+    private static List<string> ChunkText(string text, int maxGraphemes)
+    {
+        var pieces = new List<string>();
+        var piece = new StringBuilder();
+        var count = 0;
+        var enumerator = System.Globalization.StringInfo.GetTextElementEnumerator(text);
+        while (enumerator.MoveNext())
+        {
+            var grapheme = enumerator.GetTextElement();
+            if (count >= maxGraphemes)
+            {
+                pieces.Add(piece.ToString());
+                piece.Clear();
+                count = 0;
+            }
+            piece.Append(grapheme);
+            count++;
+        }
+        if (piece.Length > 0) pieces.Add(piece.ToString());
+        return pieces;
+    }
+
     private async Task OpenSignalingAsync(Uri baseUri, CookieContainer cookies, bool offerH265, CancellationToken ct)
     {
         var wsUri = new UriBuilder(baseUri)
@@ -263,6 +725,7 @@ internal sealed class NativeJetKvmSession : IDisposable
         _gotFrame = false;
         _encodedFrames = 0;
         _decodeMisses = 0;
+        _audioFrames = 0;
         _remoteSet = false;
         _heldRemoteIce.Clear();
 
@@ -271,11 +734,21 @@ internal sealed class NativeJetKvmSession : IDisposable
             formats.Add(new VideoFormat(VideoCodecsEnum.H265, 97, 90000, null));
         formats.Add(new VideoFormat(VideoCodecsEnum.H264, 96, 90000, "packetization-mode=1;profile-level-id=42e01f"));
         pc.addTrack(new MediaStreamTrack(formats, MediaStreamStatusEnum.RecvOnly));
+        var audioFormats = new List<AudioFormat>
+        {
+            new(AudioCodecsEnum.G722, 9, 16000, 8000, 1, null),
+            new(AudioCodecsEnum.PCMU, 0, 8000, 1, null),
+        };
+        pc.addTrack(new MediaStreamTrack(audioFormats, MediaStreamStatusEnum.RecvOnly));
 
         _hid = await pc.createDataChannel("hidrpc", null).ConfigureAwait(false);
         _hidOrdered = await pc.createDataChannel("hidrpc-unreliable-ordered", new RTCDataChannelInit { ordered = true, maxRetransmits = 0 }).ConfigureAwait(false);
         await pc.createDataChannel("hidrpc-unreliable-nonordered", new RTCDataChannelInit { ordered = false, maxRetransmits = 0 }).ConfigureAwait(false);
-        await pc.createDataChannel("rpc", null).ConfigureAwait(false);
+        _rpcChannel = await pc.createDataChannel("rpc", null).ConfigureAwait(false);
+        _rpc = new JetRpc(_rpcChannel);
+        _rpc.EventReceived += OnRpcEvent;
+        _rpcChannel.onopen += () => _ = RefreshGuestStateAsync();
+        _audio.Enabled = _device.AudioEnabled;
 
         void WireHid(RTCDataChannel ch)
         {
@@ -286,6 +759,15 @@ internal sealed class NativeJetKvmSession : IDisposable
             };
             ch.onmessage += (_, _, data) =>
             {
+                if (data.Length >= 3 && data[0] == HidProtocol.KeyboardMacroState)
+                {
+                    var run = data[2];
+                    var started = data[1] == 1;
+                    if (started) _macroStarted = run;
+                    else if (_macroDone != null && run == _macroRun)
+                        _macroDone.TrySetResult(_macroStarted == run);
+                    return;
+                }
                 if (data.Length >= 2 && data[0] == HidProtocol.Handshake)
                 {
                     _hidReady = true;
@@ -306,14 +788,22 @@ internal sealed class NativeJetKvmSession : IDisposable
         pc.OnVideoFrameReceived += (_, _, frame, fmt) => OnEncodedFrame(frame, fmt);
         pc.OnVideoFormatsNegotiated += formats =>
             Log.Info("Video formats negotiated: " + string.Join(", ", formats.Select(f => f.FormatName)));
+        pc.OnAudioFrameReceived += frame =>
+        {
+            if (Interlocked.Increment(ref _audioFrames) == 1)
+                Log.Info($"First audio packet from {_device.Host} codec={frame.AudioFormat.FormatName} bytes={frame.EncodedAudio?.Length ?? 0}");
+            _audio.Play(frame);
+        };
+        pc.OnAudioFormatsNegotiated += formats =>
+            Log.Info("Audio formats negotiated: " + string.Join(", ", formats.Select(f => f.FormatName)));
         pc.onicecandidate += candidate =>
         {
             if (candidate == null) return;
             var json = JsonSerializer.Serialize(new
             {
                 candidate = CandidateSdp(candidate),
-                sdpMid = "0",
-                sdpMLineIndex = 0,
+                sdpMid = string.IsNullOrEmpty(candidate.sdpMid) ? "0" : candidate.sdpMid,
+                sdpMLineIndex = candidate.sdpMLineIndex,
             });
             _ = SendJsonAsync(ws, "new-ice-candidate", JsonDocument.Parse(json).RootElement.Clone(), ct);
         };
@@ -338,7 +828,8 @@ internal sealed class NativeJetKvmSession : IDisposable
         var sd = Convert.ToBase64String(Encoding.UTF8.GetBytes(payload));
         var offerJson = JsonSerializer.Serialize(new { type = "offer", data = new { sd } });
         await SendTextAsync(ws, offerJson, ct).ConfigureAwait(false);
-        Log.Info($"Sent offer ({(offerH265 ? "H.265+H.264" : "H.264")}), SDP has H265={local.sdp.ToString().Contains("H265", StringComparison.OrdinalIgnoreCase)}");
+        var sdpText = local.sdp.ToString();
+        Log.Info($"Sent offer ({(offerH265 ? "H.265+H.264" : "H.264")}), SDP has H265={sdpText.Contains("H265", StringComparison.OrdinalIgnoreCase)} G722={sdpText.Contains("G722/8000", StringComparison.OrdinalIgnoreCase)} PCMU={sdpText.Contains("PCMU/8000", StringComparison.OrdinalIgnoreCase)}");
     }
 
     private async Task ApplyAnswerAsync(string data)
@@ -362,6 +853,7 @@ internal sealed class NativeJetKvmSession : IDisposable
         _remoteSet = true;
         if (sdp.Contains("H265", StringComparison.OrdinalIgnoreCase)) CodecLabel = "H.265";
         else if (sdp.Contains("H264", StringComparison.OrdinalIgnoreCase)) CodecLabel = "H.264";
+        Log.Info($"Device answer audio G722={sdp.Contains("G722/8000", StringComparison.OrdinalIgnoreCase)} PCMU={sdp.Contains("PCMU/8000", StringComparison.OrdinalIgnoreCase)}");
         List<RTCIceCandidateInit> held;
         lock (_gate)
         {
@@ -534,6 +1026,17 @@ internal sealed class NativeJetKvmSession : IDisposable
     private void ClosePeer()
     {
         _hidReady = false;
+        GuestClipboardRead = GuestClipboardWrite = GuestClipboardPrimary = GuestFileReceive = false;
+        GuestOs = "";
+        OsServices = null;
+        OsServicesSettings = null;
+        DeviceAudioEnabled = null;
+        _audio.Reset();
+        _macroDone?.TrySetCanceled();
+        _macroDone = null;
+        try { _rpc?.Dispose(); } catch { /* ignore */ }
+        _rpc = null;
+        _rpcChannel = null;
         try { _pc?.close(); } catch { /* ignore */ }
         _pc = null;
         _hid = null;
@@ -563,5 +1066,41 @@ internal sealed class NativeJetKvmSession : IDisposable
         try { ReleaseButtons(); } catch { /* ignore */ }
         StopCore();
         _decoder.Dispose();
+        _audio.Dispose();
+        _guestOp.Dispose();
+    }
+
+    public void SetPlaybackEnabled(bool enabled)
+    {
+        _device.AudioEnabled = enabled;
+        _audio.Enabled = enabled;
+    }
+
+    public async Task<bool> GetAudioConfigAsync(CancellationToken ct = default)
+    {
+        if (_rpc?.IsOpen != true)
+            throw new InvalidOperationException("The device RPC channel is not open.");
+        var result = await _rpc.CallAsync("getAudioConfig", new { }, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
+        var enabled = result.ValueKind == JsonValueKind.Object
+            && result.TryGetProperty("enabled", out var flag)
+            && flag.ValueKind == JsonValueKind.True;
+        DeviceAudioEnabled = enabled;
+        Log.Info($"Device audio enabled={enabled}");
+        return enabled;
+    }
+
+    public async Task<bool> SetDeviceAudioEnabledAsync(bool enabled, CancellationToken ct = default)
+    {
+        if (_rpc?.IsOpen != true)
+            throw new InvalidOperationException("The device RPC channel is not open.");
+        await _rpc.CallAsync(
+            "setAudioConfig",
+            new Dictionary<string, object?>
+            {
+                ["params"] = new Dictionary<string, object?> { ["enabled"] = enabled },
+            },
+            TimeSpan.FromSeconds(8),
+            ct).ConfigureAwait(false);
+        return await GetAudioConfigAsync(ct).ConfigureAwait(false);
     }
 }

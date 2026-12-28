@@ -1,4 +1,6 @@
 using JetKVM.Desktop.Native;
+using SIPSorcery.Media;
+using SIPSorceryMedia.Abstractions;
 
 namespace JetKVM.Desktop.Tests;
 
@@ -60,6 +62,59 @@ public class NativeSpikeTests
     }
 
     [Fact]
+    public void TypeTextPasteMessageUsesFirmwareLayout()
+    {
+        var bytes = HidProtocol.TypeTextMessage("Hi", (byte)(HidProtocol.TypeTextPaste | HidProtocol.TypeTextFirst | HidProtocol.TypeTextLast), 3, 20);
+        Assert.Equal(0x0A, bytes[0]);
+        Assert.Equal(7, bytes[1]);
+        Assert.Equal(3, bytes[2]);
+        Assert.Equal(0, bytes[3]);
+        Assert.Equal(20, bytes[4]);
+        Assert.Equal("Hi"u8.ToArray(), bytes[5..]);
+    }
+
+    [Fact]
+    public void FileChunkPrefixesLittleEndianTransferId()
+    {
+        var bytes = HidProtocol.FileChunk(0x01020304, [0xAA, 0xBB]);
+        Assert.Equal(new byte[] { 0x04, 0x03, 0x02, 0x01, 0xAA, 0xBB }, bytes);
+        Assert.True(HidProtocol.IsGuestFileName("notes.txt"));
+        Assert.False(HidProtocol.IsGuestFileName(".."));
+        Assert.False(HidProtocol.IsGuestFileName("a/b.txt"));
+    }
+
+    [Fact]
+    public void OsServicesSettingsParseFirmwareJson()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"enabled":true,"terminal_enabled":false,"files_enabled":true,"video_enabled":false,"clipboard_enabled":true,"accessibility_enabled":false}
+            """);
+        var settings = OsServicesSettings.Parse(doc.RootElement);
+        Assert.True(settings.Enabled);
+        Assert.False(settings.TerminalEnabled);
+        Assert.True(settings.FilesEnabled);
+        Assert.False(settings.VideoEnabled);
+        Assert.True(settings.ClipboardEnabled);
+        Assert.False(settings.AccessibilityEnabled);
+        Assert.False(settings.With("clipboard_enabled", false).ClipboardEnabled);
+    }
+
+    [Fact]
+    public void OsServicesStatusReadsVideoState()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"osServices":{"enabled":true,"connected":true,"clipboard":false,"video":false,"os":"linux"}}
+            """);
+        var status = OsServicesStatus.Parse(doc.RootElement);
+        Assert.NotNull(status);
+        Assert.True(status!.Enabled);
+        Assert.True(status.Connected);
+        Assert.False(status.Clipboard);
+        Assert.Equal("linux", status.Os);
+        Assert.Contains("Clipboard sharing is off", status.Describe());
+    }
+
+    [Fact]
     public void AnnexBAddsStartCodes()
     {
         var raw = new byte[] { 0x65, 0x88 };
@@ -87,5 +142,48 @@ public class NativeSpikeTests
         Assert.InRange(bgra[4], 250, 255);
         Assert.InRange(bgra[5], 250, 255);
         Assert.InRange(bgra[6], 250, 255);
+    }
+
+    [Fact]
+    public void PcmuAudioRoundTripKeepsTelephonyRate()
+    {
+        using var codec = new AudioEncoder();
+        var format = new AudioFormat(AudioCodecsEnum.PCMU, 0, 8000, 1, null);
+        var pcm = Tone(160, 8000);
+        var encoded = codec.EncodeAudio(pcm, format);
+        var decoded = codec.DecodeAudio(encoded, format);
+        Assert.Equal(160, encoded.Length);
+        Assert.Equal(160, decoded.Length);
+        Assert.Contains(decoded, s => s != 0);
+    }
+
+    [Fact]
+    public void G722AudioRoundTripProducesWidebandPcm()
+    {
+        using var codec = new AudioEncoder();
+        var format = new AudioFormat(AudioCodecsEnum.G722, 9, 16000, 8000, 1, null);
+        var pcm = Tone(320, 16000);
+        var encoded = codec.EncodeAudio(pcm, format);
+        var decoded = codec.DecodeAudio(encoded, format);
+        Assert.Equal(160, encoded.Length);
+        Assert.Equal(320, decoded.Length);
+        Assert.Contains(decoded, s => s != 0);
+        Assert.Equal(16000, HdmiAudioPlayer.PlaybackRate(format));
+    }
+
+    [Fact]
+    public void WaveOutPlayerAcceptsSilenceWithoutThrowing()
+    {
+        using var player = new WaveOutPlayer();
+        player.Write(new short[320], 16000);
+        player.Stop();
+    }
+
+    private static short[] Tone(int samples, int rate)
+    {
+        var pcm = new short[samples];
+        for (var i = 0; i < samples; i++)
+            pcm[i] = (short)(Math.Sin(2 * Math.PI * 440 * i / rate) * 8000);
+        return pcm;
     }
 }

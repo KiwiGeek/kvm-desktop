@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -10,6 +11,7 @@ using System.Windows.Threading;
 using JetKVM.Desktop.Core;
 using JetKVM.Desktop.Input;
 using JetKVM.Desktop.Native;
+using Wpf.Ui.Controls;
 
 namespace JetKVM.Desktop.Views;
 
@@ -31,6 +33,7 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
     private int _videoWidth;
     private int _videoHeight;
     private bool _closed;
+    private bool _macAudioHintShown;
     private bool _inputReady;
     private bool _mouseCapture;
     private byte _buttons;
@@ -38,6 +41,8 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
     private string? _displayOverride;
     private DecodedPicture? _pendingPicture;
     private string _pendingLabel = "";
+    private string _videoLabel = "";
+    private bool _guestBusy;
     private int _presentPosted;
     private WindowState _restoreState = WindowState.Normal;
     private NativeMethods.RECT? _restoreRect;
@@ -58,6 +63,7 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         StatusText.Text = device.Host;
         KeysToggle.IsChecked = BarKeysToggle.IsChecked = device.CaptureSystemKeys;
         CursorToggle.IsChecked = BarCursorToggle.IsChecked = device.HideLocalCursor;
+        UpdateAudioUi();
         ToolbarIcon.Show(device.Icon, device.IconColor);
         try { Icon = DeviceIcons.RenderTile(device); } catch (Exception ex) { Log.Error("Render window icon", ex); }
         ApplyLocalCursor();
@@ -84,6 +90,8 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         Closed += OnClosed;
         PreviewKeyDown += OnPreviewKeyDown;
         PreviewKeyUp += OnPreviewKeyUp;
+        DragOver += OnDragOver;
+        Drop += OnDrop;
     }
 
     public Device Device { get; }
@@ -179,11 +187,15 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
     private async Task ConnectAsync()
     {
         _inputReady = false;
+        _macAudioHintShown = false;
         _session?.Dispose();
         _session = new NativeJetKvmSession(Device);
         _session.StatusChanged += s => Dispatcher.BeginInvoke(() => ApplyStatus(s));
         _session.NeedPassword += () => Dispatcher.BeginInvoke(ShowPassword);
         _session.FrameReady += OnFrameReady;
+        _session.GuestServicesChanged += () => Dispatcher.BeginInvoke(RefreshServiceStatus);
+        _session.OsServicesChanged += () => Dispatcher.BeginInvoke(RefreshServiceStatus);
+        _session.SetPlaybackEnabled(Device.AudioEnabled);
         ShowBusy("Connecting…", $"Signing in to {Device.Host}");
         await _session.StartAsync(_typedPassword);
     }
@@ -275,8 +287,19 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         var first = !_inputReady;
         StatusPanel.Visibility = Visibility.Collapsed;
         _inputReady = true;
-        if (StatusText.Text != label) SetStatus("OnlineBrush", label);
+        _videoLabel = label;
+        var shown = ServiceLabel(label);
+        if (StatusText.Text != shown) SetStatus("OnlineBrush", shown);
         if (first && IsActive) VideoImage.Focus();
+        if (first) MaybeShowMacAudioHint();
+    }
+
+    private void MaybeShowMacAudioHint()
+    {
+        if (_macAudioHintShown || !Device.AudioEnabled) return;
+        if (!string.Equals(_session?.GuestOs, "macos", StringComparison.OrdinalIgnoreCase)) return;
+        _macAudioHintShown = true;
+        ShowToast("On the Mac, set Sound output to Playback Inactive. That is the JetKVM USB audio device.");
     }
 
     private void ShowBusy(string title, string message)
@@ -399,6 +422,190 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
 
     private void OnCtrlAltDelClick(object sender, RoutedEventArgs e) => SendCtrlAltDel();
 
+    private void OnOsServicesClick(object sender, RoutedEventArgs e)
+    {
+        if (!_inputReady || _session == null)
+        {
+            ShowToast("Connect to the JetKVM before changing OS Services.");
+            return;
+        }
+        var dialog = new OsServicesDialog(_session) { Owner = this };
+        dialog.ShowDialog();
+        RefreshServiceStatus();
+        if (IsActive) VideoImage.Focus();
+    }
+
+    private async void OnPasteClick(object sender, RoutedEventArgs e) => await PasteClipboardAsync();
+
+    private async void OnCopyClick(object sender, RoutedEventArgs e) => await CopyFromTargetAsync();
+
+    private async void OnSendFilesClick(object sender, RoutedEventArgs e)
+    {
+        if (!_inputReady || _session == null) return;
+        if (!_session.GuestFileReceive)
+        {
+            ShowToast("The target isn't accepting files. Turn on OS Services and Receive files in the toolbar settings, and keep the OS Services app running on the target.");
+            return;
+        }
+        var dlg = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Title = $"Send files to {Device.DisplayName}" };
+        if (dlg.ShowDialog(this) != true || dlg.FileNames.Length == 0) return;
+        await SendFilesAsync(dlg.FileNames);
+    }
+
+    private void OnDragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private async void OnDrop(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        if (e.Data.GetData(DataFormats.FileDrop) is not string[] paths || paths.Length == 0) return;
+        e.Handled = true;
+        if (_session?.GuestFileReceive != true)
+        {
+            ShowToast("The target isn't accepting files. Turn on OS Services and Receive files in the toolbar settings, and keep the OS Services app running on the target.");
+            return;
+        }
+        await SendFilesAsync(paths);
+    }
+
+    private async Task PasteClipboardAsync()
+    {
+        if (!_inputReady || _session == null || _guestBusy) return;
+        var text = GetClipboardText();
+        if (string.IsNullOrEmpty(text))
+        {
+            ShowToast("Your clipboard has no text to paste.");
+            return;
+        }
+        _guestBusy = true;
+        try
+        {
+            if (!_session.GuestClipboardWrite && text.Length > 200)
+                ShowToast($"Typing {text.Length:N0} characters on the target…");
+            var mode = await _session.PasteAsync(text);
+            ShowToast(mode switch
+            {
+                "guest" => "Pasted your clipboard on the target.",
+                "typed" => "Typed your clipboard on the target.",
+                "denied" => "The target refused to accept clipboard text.",
+                "empty" => "Your clipboard has no text to paste.",
+                _ => "The target did not accept the paste.",
+            });
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Paste failed", ex);
+            ShowToast(ex.Message);
+        }
+        finally
+        {
+            _guestBusy = false;
+            if (IsActive) VideoImage.Focus();
+        }
+    }
+
+    private async Task CopyFromTargetAsync()
+    {
+        if (!_inputReady || _session == null || _guestBusy) return;
+        if (!_session.GuestClipboardRead)
+        {
+            ShowToast("Copying from the target needs OS Services connected and clipboard sharing turned on. Use the settings button in the toolbar.");
+            return;
+        }
+        _guestBusy = true;
+        try
+        {
+            var text = await _session.CopyAsync();
+            if (string.IsNullOrEmpty(text))
+            {
+                ShowToast("The target clipboard is empty.");
+                return;
+            }
+            SetClipboardText(text);
+            ShowToast(_session.LastCopyTruncated
+                ? "Copied the target clipboard to this PC. The text was truncated."
+                : "Copied the target clipboard to this PC.");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Copy from target failed", ex);
+            ShowToast(ex.Message);
+        }
+        finally
+        {
+            _guestBusy = false;
+            if (IsActive) VideoImage.Focus();
+        }
+    }
+
+    private async Task SendFilesAsync(IReadOnlyList<string> paths)
+    {
+        if (!_inputReady || _session == null || _guestBusy) return;
+        if (!_session.GuestFileReceive)
+        {
+            ShowToast("The target isn't accepting files. Turn on OS Services and Receive files in the toolbar settings, and keep the OS Services app running on the target.");
+            return;
+        }
+        _guestBusy = true;
+        try
+        {
+            var progress = new Progress<string>(ShowToast);
+            await _session.SendFilesAsync(paths, progress);
+            ShowToast(paths.Count == 1
+                ? $"Sent {Path.GetFileName(paths[0])} to the target."
+                : $"Sent {paths.Count} files to the target.");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Send files failed", ex);
+            ShowToast(ex.Message);
+        }
+        finally
+        {
+            _guestBusy = false;
+            if (IsActive) VideoImage.Focus();
+        }
+    }
+
+    private void RefreshServiceStatus()
+    {
+        if (_closed || !_inputReady || string.IsNullOrEmpty(_videoLabel)) return;
+        SetStatus("OnlineBrush", ServiceLabel(_videoLabel));
+        MaybeShowMacAudioHint();
+    }
+
+    private string ServiceLabel(string label) =>
+        _session?.OsServices?.Connected == true
+            ? (_session.GuestClipboardRead || _session.GuestClipboardWrite ? $"{label} · OS Services" : $"{label} · OS Services, clipboard off")
+            : _session?.HasOsServices == true ? $"{label} · OS Services" : label;
+
+    private static string? GetClipboardText()
+    {
+        for (var i = 0; i < 5; i++)
+        {
+            try { return Clipboard.ContainsText() ? Clipboard.GetText() : null; }
+            catch (System.Runtime.InteropServices.COMException) { Thread.Sleep(40); }
+        }
+        return null;
+    }
+
+    private void SetClipboardText(string text)
+    {
+        for (var i = 0; i < 5; i++)
+        {
+            try
+            {
+                Clipboard.SetText(text);
+                return;
+            }
+            catch (System.Runtime.InteropServices.COMException) { Thread.Sleep(40); }
+        }
+        ShowToast("Couldn't write to the Windows clipboard — another app is holding it.");
+    }
+
     private void OnKeysToggleClick(object sender, RoutedEventArgs e)
     {
         var on = ((ToggleButton)sender).IsChecked == true;
@@ -419,6 +626,36 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         ApplyLocalCursor();
         ShowToast(on ? "This PC's mouse pointer is now hidden over the remote screen." : "This PC's mouse pointer is shown over the remote screen.");
         VideoImage.Focus();
+    }
+
+    private async void OnAudioToggleClick(object sender, RoutedEventArgs e)
+    {
+        var on = ((ToggleButton)sender).IsChecked == true;
+        PersistDevice(d => d.AudioEnabled = on);
+        _session?.SetPlaybackEnabled(on);
+        UpdateAudioUi();
+        if (on && _session != null)
+        {
+            try
+            {
+                if (_session.DeviceAudioEnabled != true)
+                    await _session.SetDeviceAudioEnabledAsync(true);
+            }
+            catch (Exception ex)
+            {
+                Log.Info($"Could not turn JetKVM audio on: {ex.Message}");
+            }
+            if (_session.DeviceAudioEnabled == false)
+                ShowToast("The JetKVM isn't sending audio. Turn audio on in the JetKVM's own toolbar or settings.");
+        }
+        VideoImage.Focus();
+    }
+
+    private void UpdateAudioUi()
+    {
+        var on = Device.AudioEnabled;
+        AudioToggle.IsChecked = BarAudioToggle.IsChecked = on;
+        AudioIcon.Symbol = BarAudioIcon.Symbol = on ? SymbolRegular.Speaker224 : SymbolRegular.SpeakerMute24;
     }
 
     public void SetFullscreen(bool on)
@@ -579,6 +816,7 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (PasswordPanel.Visibility == Visibility.Visible) return;
+        if (TryClipboardChord(e, down: true)) return;
         if (_forwarder.IsForwarding)
         {
             e.Handled = true;
@@ -595,6 +833,7 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
     private void OnPreviewKeyUp(object sender, KeyEventArgs e)
     {
         if (PasswordPanel.Visibility == Visibility.Visible) return;
+        if (TryClipboardChord(e, down: false)) return;
         if (_forwarder.IsForwarding)
         {
             e.Handled = true;
@@ -605,6 +844,28 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         if (code == null) return;
         e.Handled = true;
         _session?.SendKey(code, press: false);
+    }
+
+    private bool TryClipboardChord(KeyEventArgs e, bool down)
+    {
+        if (!_inputReady) return false;
+        if (!Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)
+            || Keyboard.Modifiers.HasFlag(ModifierKeys.Alt))
+            return false;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key == Key.V)
+        {
+            e.Handled = true;
+            if (down && !e.IsRepeat) _ = PasteClipboardAsync();
+            return true;
+        }
+        if (key == Key.C && _session?.GuestClipboardRead == true)
+        {
+            e.Handled = true;
+            if (down && !e.IsRepeat) _ = CopyFromTargetAsync();
+            return true;
+        }
+        return false;
     }
 
     private static bool IsLocalSystemShortcut(KeyEventArgs e)

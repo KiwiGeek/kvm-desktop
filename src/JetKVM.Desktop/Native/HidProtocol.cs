@@ -10,8 +10,14 @@ public static class HidProtocol
     public const byte PointerReport = 0x03;
     public const byte WheelReport = 0x04;
     public const byte KeypressReport = 0x05;
+    public const byte CancelKeyboardMacro = 0x08;
     public const byte KeepAlive = 0x09;
+    public const byte TypeText = 0x0A;
+    public const byte KeyboardMacroState = 0x34;
     public const byte Version = 0x01;
+    public const byte TypeTextPaste = 1;
+    public const byte TypeTextFirst = 2;
+    public const byte TypeTextLast = 4;
 
     public static readonly Dictionary<string, byte> Keys = new()
     {
@@ -133,4 +139,42 @@ public static class HidProtocol
     public static byte[] Wheel(sbyte dy, sbyte dx) => [WheelReport, (byte)dy, (byte)dx];
 
     public static byte[] KeepAliveMessage() => [KeepAlive];
+
+    public static byte[] KeyboardReset() => [KeyboardReport, 0, 0, 0, 0, 0, 0, 0];
+
+    public static byte[] CancelMacroMessage() => [CancelKeyboardMacro];
+
+    /// <summary>Device-side typing. Paste pieces use flags so a long clipboard can be chunked.</summary>
+    public static byte[] TypeTextMessage(string text, byte flags, byte run, ushort delayMs)
+    {
+        var utf8 = System.Text.Encoding.UTF8.GetBytes(text);
+        var msg = new byte[5 + utf8.Length];
+        msg[0] = TypeText;
+        msg[1] = flags;
+        msg[2] = run;
+        msg[3] = (byte)(delayMs >> 8);
+        msg[4] = (byte)delayMs;
+        Buffer.BlockCopy(utf8, 0, msg, 5, utf8.Length);
+        return msg;
+    }
+
+    public static byte[] FileChunk(uint transferId, ReadOnlySpan<byte> data)
+    {
+        var msg = new byte[4 + data.Length];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(msg, transferId);
+        data.CopyTo(msg.AsSpan(4));
+        return msg;
+    }
+
+    /// <summary>OS Services file.drop names: one path component, no separators or controls.</summary>
+    public static bool IsGuestFileName(string name)
+    {
+        if (string.IsNullOrEmpty(name) || name is "." or "..") return false;
+        foreach (var c in name)
+        {
+            if (c is '/' or '\\' || c <= 0x1F || (c >= 0x7F && c <= 0x9F))
+                return false;
+        }
+        return true;
+    }
 }
