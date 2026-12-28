@@ -82,6 +82,33 @@ public class NativeSpikeTests
     }
 
     [Fact]
+    public void KeyboardLedStateReadsHidBitsAndFirmwareJson()
+    {
+        var hid = KeyboardLedState.FromHid(0b0000_0011);
+        Assert.True(hid.NumLock);
+        Assert.True(hid.CapsLock);
+        Assert.False(hid.ScrollLock);
+
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"num_lock":false,"caps_lock":true,"scroll_lock":true,"compose":false,"kana":false,"shift":false}
+            """);
+        Assert.True(KeyboardLedState.TryParse(doc.RootElement, out var json));
+        Assert.False(json.NumLock);
+        Assert.True(json.CapsLock);
+        Assert.True(json.ScrollLock);
+        Assert.False(KeyboardLedState.TryParse(doc.RootElement.GetProperty("compose"), out _));
+    }
+
+    [Fact]
+    public void KeyboardLockSyncAsksForTheLocksThatDiffer()
+    {
+        Assert.Equal((false, false), JetKVM.Desktop.Input.KeyboardLockSync.NeedsToggle(true, false, true, false));
+        Assert.Equal((true, false), JetKVM.Desktop.Input.KeyboardLockSync.NeedsToggle(false, true, true, true));
+        Assert.Equal((false, true), JetKVM.Desktop.Input.KeyboardLockSync.NeedsToggle(true, false, true, true));
+        Assert.Equal((true, true), JetKVM.Desktop.Input.KeyboardLockSync.NeedsToggle(false, false, true, true));
+    }
+
+    [Fact]
     public void MapsPhysicalKeysToHidUsages()
     {
         Assert.Equal("KeyA", HidProtocol.CodeFromKey(System.Windows.Input.Key.A, System.Windows.Input.Key.None));

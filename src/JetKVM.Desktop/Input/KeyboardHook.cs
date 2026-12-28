@@ -4,7 +4,7 @@ using JetKVM.Desktop.Core;
 
 namespace JetKVM.Desktop.Input;
 
-public readonly record struct RawKey(int Vk, int ScanCode, bool Extended, bool Up, bool Injected);
+public readonly record struct RawKey(int Vk, int ScanCode, bool Extended, bool Up, bool Injected, nint ExtraInfo = 0);
 
 /// <summary>Something that wants keys while its window is in the foreground.</summary>
 public interface IKeyboardSink
@@ -63,7 +63,8 @@ public static class KeyboardHook
                         (int)k.scanCode,
                         (k.flags & NativeMethods.LLKHF_EXTENDED) != 0,
                         (k.flags & NativeMethods.LLKHF_UP) != 0,
-                        (k.flags & NativeMethods.LLKHF_INJECTED) != 0);
+                        (k.flags & NativeMethods.LLKHF_INJECTED) != 0,
+                        k.dwExtraInfo);
                     if (target.OnKey(key)) return 1;
                 }
             }

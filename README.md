@@ -27,6 +27,7 @@ Unofficial: not affiliated with or endorsed by JetKVM. Product names and logos b
 - **Windows shortcuts go to the target.** Win, Win+<key>, Alt+Tab, Alt+Esc, Alt+Space, Alt+F4,
   Ctrl+Esc, Ctrl+Shift+Esc and PrintScreen are captured with a low-level keyboard hook and replayed
   on the target instead of acting on your PC. Toggle with the keyboard button in the toolbar.
+  While the native session has keyboard focus, Caps Lock and Num Lock on this PC follow the target.
 - **Real full screen.** Borderless, covers the taskbar, and the remote picture fills the monitor
   (letterboxed to its aspect ratio). Move the mouse to the top-centre edge for a control bar.
   Optionally choose the display it uses, per device or with `--display`. If that display isn't

@@ -73,6 +73,7 @@ internal sealed class NativeJetKvmSession : IDisposable
     public event Action? OsServicesChanged;
     public event Action<byte[]>? GuestTerminalOutput;
     public event Action<string>? GuestTerminalClosed;
+    public event Action? KeyboardLedChanged;
     public string CodecLabel { get; private set; } = "";
     public bool GuestClipboardRead { get; private set; }
     public bool GuestClipboardWrite { get; private set; }
@@ -85,6 +86,7 @@ internal sealed class NativeJetKvmSession : IDisposable
         OsServices?.Connected == true || GuestClipboardRead || GuestClipboardWrite || GuestFileReceive;
     public bool LastCopyTruncated => _lastCopyTruncated;
     public bool? DeviceAudioEnabled { get; private set; }
+    public KeyboardLedState? KeyboardLeds { get; private set; }
     public Uri DeviceBaseUri => _device.BaseUri;
     public string AudioCodec => _audio.Codec;
 
@@ -690,6 +692,14 @@ internal sealed class NativeJetKvmSession : IDisposable
             ApplyVideoState(state);
             try
             {
+                await RefreshKeyboardLedsAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Log.Info($"Keyboard LED state unavailable: {ex.Message}");
+            }
+            try
+            {
                 await GetOsServicesSettingsAsync(ct).ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -731,6 +741,31 @@ internal sealed class NativeJetKvmSession : IDisposable
     {
         if (method == "videoInputState") ApplyVideoState(parms);
         else if (method == "osServicesSettings") ApplyOsServicesSettingsEvent(parms);
+        else if (method == "keyboardLedState" && KeyboardLedState.TryParse(parms, out var leds))
+            ApplyKeyboardLeds(leds);
+    }
+
+    public async Task RefreshKeyboardLedsAsync(CancellationToken ct = default)
+    {
+        if (_rpc?.IsOpen != true) return;
+        try
+        {
+            var result = await _rpc.CallAsync("getKeyboardLedState", new { }, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
+            if (KeyboardLedState.TryParse(result, out var leds))
+                ApplyKeyboardLeds(leds);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException)
+        {
+            Log.Info($"Keyboard LED state unavailable: {ex.Message}");
+        }
+    }
+
+    private void ApplyKeyboardLeds(KeyboardLedState leds)
+    {
+        if (KeyboardLeds == leds) return;
+        KeyboardLeds = leds;
+        Log.Info($"Keyboard LEDs caps={(leds.CapsLock ? "on" : "off")} num={(leds.NumLock ? "on" : "off")}");
+        KeyboardLedChanged?.Invoke();
     }
 
     private void ApplyOsServicesSettingsEvent(JsonElement parms)
@@ -1008,6 +1043,11 @@ internal sealed class NativeJetKvmSession : IDisposable
             };
             ch.onmessage += (_, _, data) =>
             {
+                if (data.Length >= 2 && data[0] == HidProtocol.KeyboardLedState)
+                {
+                    ApplyKeyboardLeds(KeyboardLedState.FromHid(data[1]));
+                    return;
+                }
                 if (data.Length >= 3 && data[0] == HidProtocol.KeyboardMacroState)
                 {
                     var run = data[2];
@@ -1029,6 +1069,7 @@ internal sealed class NativeJetKvmSession : IDisposable
                         if (held) SendHid(HidProtocol.KeepAliveMessage(), reliable: true);
                     }, null, 50, 50);
                     Raise("busy", "Connected", "Waiting for video…");
+                    _ = RefreshKeyboardLedsAsync();
                 }
             };
         }
@@ -1281,6 +1322,7 @@ internal sealed class NativeJetKvmSession : IDisposable
         OsServices = null;
         OsServicesSettings = null;
         DeviceAudioEnabled = null;
+        KeyboardLeds = null;
         _audio.Reset();
         _macroDone?.TrySetCanceled();
         _macroDone = null;
