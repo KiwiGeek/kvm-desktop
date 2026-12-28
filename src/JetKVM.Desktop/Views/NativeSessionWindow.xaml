@@ -109,8 +109,8 @@
                         <ui:SymbolIcon x:Name="AudioIcon" Symbol="Speaker224" />
                     </ToggleButton>
                     <Rectangle Width="1" Height="20" Margin="6,0" Fill="{StaticResource SessionToolbarBorderBrush}" />
-                    <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon Settings24}" Click="OnOsServicesClick"
-                               ToolTip="Turn JetKVM OS Services, clipboard sharing, and file transfer on or off" />
+                    <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon Settings24}" Click="OnSettingsClick"
+                               ToolTip="JetKVM settings" />
                     <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon ArrowClockwise24}" Click="OnReconnectClick"
                                ToolTip="Reconnect" />
                     <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon FullScreenMaximize24}" Click="OnFullscreenClick"
@@ -173,7 +173,7 @@
                     <ToggleButton x:Name="BarAudioToggle" Style="{StaticResource ToolToggle}" Click="OnAudioToggleClick" ToolTip="Play the target's audio on this PC">
                         <ui:SymbolIcon x:Name="BarAudioIcon" Symbol="Speaker224" />
                     </ToggleButton>
-                    <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon Settings24}" Click="OnOsServicesClick" ToolTip="OS Services settings on this JetKVM" />
+                    <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon Settings24}" Click="OnSettingsClick" ToolTip="JetKVM settings" />
                     <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon FullScreenMinimize24}" Click="OnFullscreenClick" ToolTip="Leave full screen (Ctrl+Alt+Enter)" />
                     <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon Dismiss24}" Click="OnCloseClick" ToolTip="Close this session" />
                 </StackPanel>

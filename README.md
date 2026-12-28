@@ -45,6 +45,8 @@ Unofficial: not affiliated with or endorsed by JetKVM. Product names and logos b
     The display can be normal colour, amber, or green.
   - The native session toolbar can turn OS Services, clipboard sharing, file receiving,
     video streaming and terminal access on or off on the JetKVM itself.
+  - The settings button opens the JetKVM settings for this session: network, video quality,
+    EDID, firmware update, cloud, access, keyboard layout, and the other device pages.
   - Shared clipboard is text only. To move a picture, send it as a file.
 - **Audio.** The target's HDMI audio plays on this PC; toggle it per device. The native
   session speaker button mutes local playback, and turns JetKVM audio on if it was off.
@@ -89,7 +91,7 @@ instance.
   full-screen bar to close the window, or turn capture off.
 - Copying from the target, file transfer, and the terminal need the JetKVM OS Services app running
   on the target computer. The terminal also needs Terminal access turned on. Use the native session
-  settings button, or JetKVM settings → OS Services.
+  settings window under OS Services, or JetKVM settings → OS Services.
 - Audio must be enabled on the JetKVM itself for there to be anything to play. The native
   speaker button can turn that on.
 - The target has to play through the JetKVM USB audio device. On a Mac that output is named

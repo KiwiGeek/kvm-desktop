@@ -473,14 +473,18 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
 
     private void OnCtrlAltDelClick(object sender, RoutedEventArgs e) => SendCtrlAltDel();
 
-    private void OnOsServicesClick(object sender, RoutedEventArgs e)
+    private void OnSettingsClick(object sender, RoutedEventArgs e)
     {
         if (!_inputReady || _session == null)
         {
-            ShowToast("Connect to the JetKVM before changing OS Services.");
+            ShowToast("Connect to the JetKVM before changing its settings.");
             return;
         }
-        var dialog = new OsServicesDialog(_session) { Owner = this };
+        var dialog = new DeviceSettingsWindow(_session, Device, password =>
+        {
+            _typedPassword = password;
+        })
+        { Owner = this };
         dialog.ShowDialog();
         RefreshServiceStatus();
         if (IsActive) VideoImage.Focus();
