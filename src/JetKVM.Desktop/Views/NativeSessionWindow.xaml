@@ -93,6 +93,12 @@
                                ToolTip="Virtual media: upload an image or file and mount it on the target as a USB drive" />
                     <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon WindowConsole20}" Click="OnTerminalClick"
                                ToolTip="OS Services terminal: a shell on the signed-in target user" />
+                    <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon Power24}" Click="OnPowerClick"
+                               AutomationProperties.Name="Power"
+                               ToolTip="Wake the computer, send Wake-on-LAN, and control ATX or DC power" />
+                    <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon SerialPort24}" Click="OnSerialClick"
+                               AutomationProperties.Name="Serial console"
+                               ToolTip="Serial console on the accessory port. Needs the Serial Console extension." />
                     <Rectangle Width="1" Height="20" Margin="6,0" Fill="{StaticResource SessionToolbarBorderBrush}" />
                     <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon KeyCommand24}" Click="OnCtrlAltDelClick"
                                ToolTip="Send Ctrl+Alt+Del (Ctrl+Alt+End)" />
@@ -170,6 +176,12 @@
                                ToolTip="Copy files from the target to this PC through the OS Services terminal" />
                     <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon Storage24}" Click="OnVirtualMediaClick" ToolTip="Virtual media" />
                     <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon WindowConsole20}" Click="OnTerminalClick" ToolTip="OS Services terminal" />
+                    <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon Power24}" Click="OnPowerClick"
+                               AutomationProperties.Name="Power"
+                               ToolTip="Wake, Wake-on-LAN, ATX, and DC power" />
+                    <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon SerialPort24}" Click="OnSerialClick"
+                               AutomationProperties.Name="Serial console"
+                               ToolTip="Serial console" />
                     <ui:Button Style="{StaticResource ToolButton}" Icon="{ui:SymbolIcon KeyCommand24}" Click="OnCtrlAltDelClick" ToolTip="Send Ctrl+Alt+Del" />
                     <ToggleButton x:Name="BarKeysToggle" Style="{StaticResource ToolToggle}" Click="OnKeysToggleClick"
                                   ToolTip="Send Windows shortcuts to the target. Turn this off to keep Alt+F4 on this PC.">

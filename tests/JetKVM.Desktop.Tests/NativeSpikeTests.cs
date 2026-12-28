@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using JetKVM.Desktop.Native;
 using SIPSorcery.Media;
@@ -366,6 +367,44 @@ public class NativeSpikeTests
         Assert.Equal(@"C:\", GuestFilePull.Parent(GuestShellKind.Windows, @"C:\Users"));
         Assert.Equal(GuestShellKind.Windows, GuestFilePull.PreferShell("windows"));
         Assert.Equal(12, GuestFilePull.ParseSize("  12\n"));
+    }
+
+    [Fact]
+    public void PowerControlParsesStateAndWakeAddresses()
+    {
+        var atx = PowerControl.ParseAtx(JsonDocument.Parse("""{"power":true,"hdd":false,"responding":false}""").RootElement);
+        Assert.True(atx.Power);
+        Assert.False(atx.Hdd);
+        Assert.False(atx.Responding);
+        Assert.Contains("not responding", atx.Describe(), StringComparison.OrdinalIgnoreCase);
+
+        var dc = PowerControl.ParseDc(JsonDocument.Parse("""{"isOn":true,"voltage":12.1,"current":0.4,"power":4.8,"restoreState":2}""").RootElement);
+        Assert.True(dc.IsOn);
+        Assert.Equal(12.1, dc.Voltage);
+        Assert.Equal(2, dc.RestoreState);
+
+        var devices = PowerControl.ParseWakeDevices(JsonDocument.Parse("""[{"name":"desk","macAddress":"aa:bb:cc:dd:ee:ff","broadcastIP":"10.0.0.255"}]""").RootElement);
+        Assert.Single(devices);
+        Assert.Equal("desk", devices[0].Name);
+        Assert.True(PowerControl.TryNormalizeMac("AABBCCDDEEFF", out var mac));
+        Assert.Equal("aa:bb:cc:dd:ee:ff", mac);
+        Assert.False(PowerControl.TryNormalizeMac("not-a-mac", out _));
+        Assert.True(PowerControl.TryNormalizeBroadcast("", out var blank));
+        Assert.Equal("", blank);
+        Assert.False(PowerControl.TryNormalizeBroadcast("not-an-ip", out _));
+        Assert.Contains("ATX Power Control is not active", AccessoryExtension.MissingMessage(AccessoryExtension.Atx, ""), StringComparison.Ordinal);
+        Assert.Contains("Serial Console", AccessoryExtension.MissingMessage(AccessoryExtension.Serial, AccessoryExtension.Atx), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SerialConsoleWrapsInputAndMapsEnter()
+    {
+        Assert.Contains("\"type\":\"serial\"", SerialConsole.Envelope("ls"), StringComparison.Ordinal);
+        Assert.DoesNotContain("secret", SerialConsole.DescribeSettings(JsonDocument.Parse("""{"baudRate":9600,"dataBits":8,"parity":"none","stopBits":"1"}""").RootElement), StringComparison.Ordinal);
+        Assert.Equal("9600 8N1", SerialConsole.DescribeSettings(JsonDocument.Parse("""{"baudRate":9600,"dataBits":8,"parity":"none","stopBits":"1"}""").RootElement));
+        Assert.Equal("\n", SerialConsole.MapInput("\r", "\n"));
+        Assert.Equal("a", SerialConsole.MapInput("a", "\n"));
+        Assert.Equal("\r\n", SerialConsole.ReadTerminator(JsonDocument.Parse("""{"terminator":{"label":"CRLF","value":"\r\n"}}""").RootElement));
     }
 
     [Fact]

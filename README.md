@@ -53,6 +53,10 @@ Unofficial: not affiliated with or endorsed by JetKVM. Product names and logos b
     it on the target as a USB CD-ROM or disk, or mount an HTTP/HTTPS image URL.
   - Terminal: the native session toolbar opens a retro shell on the signed-in target user.
     The display can be normal colour, amber, or green.
+  - Power: wake the computer, send Wake-on-LAN, and use ATX or DC power when that accessory
+    is on. ATX, DC, and Serial Console share one accessory port, so only one can be active.
+  - Serial console: the native session toolbar opens the accessory serial port when Serial
+    Console is the active extension. If it is off, the client says so and can turn it on.
   - The native session toolbar can turn OS Services, clipboard sharing, file receiving,
     video streaming and terminal access on or off on the JetKVM itself.
   - The settings button opens the JetKVM settings for this session: network, video quality,
@@ -105,6 +109,8 @@ instance.
   Use the native session settings window under OS Services, or JetKVM settings → OS Services.
 - Terminal-based file receive is slower than the official send path, and it is limited to 64 MB
   per file.
+- ATX power, DC power, and the accessory serial console need the matching JetKVM extension.
+  Only one of those accessories can be on at a time. Wake and Wake-on-LAN do not need them.
 - Audio must be enabled on the JetKVM itself for there to be anything to play. The native
   speaker button can turn that on.
 - The target has to play through the JetKVM USB audio device. On a Mac that output is named

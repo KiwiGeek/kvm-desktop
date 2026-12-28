@@ -60,6 +60,7 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
     private int _barAwayTicks;
     private DateTime _barOpenedAt;
     private GuestTerminalWindow? _terminalWindow;
+    private SerialConsoleWindow? _serialWindow;
     private readonly DispatcherTimer _lockSyncTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private bool _locksHeld;
     private bool _savedCaps;
@@ -200,6 +201,8 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         ToastPopup.IsOpen = false;
         _terminalWindow?.Close();
         _terminalWindow = null;
+        _serialWindow?.Close();
+        _serialWindow = null;
         _session?.Dispose();
         _session = null;
         Interlocked.Exchange(ref _pendingPicture, null)?.Dispose();
@@ -233,6 +236,8 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         _macAudioHintShown = false;
         _terminalWindow?.Close();
         _terminalWindow = null;
+        _serialWindow?.Close();
+        _serialWindow = null;
         _session?.Dispose();
         _session = new NativeJetKvmSession(Device);
         _session.StatusChanged += s => Dispatcher.BeginInvoke(() => ApplyStatus(s));
@@ -570,6 +575,59 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
             if (IsActive) VideoImage.Focus();
         };
         _terminalWindow.Show();
+    }
+
+    private void OnPowerClick(object sender, RoutedEventArgs e)
+    {
+        if (!_inputReady || _session == null)
+        {
+            ShowToast("Connect to the JetKVM before using power controls.");
+            return;
+        }
+        var dialog = new PowerDialog(_session) { Owner = this };
+        dialog.ShowDialog();
+        if (IsActive) VideoImage.Focus();
+    }
+
+    private async void OnSerialClick(object sender, RoutedEventArgs e)
+    {
+        if (!_inputReady || _session == null)
+        {
+            ShowToast("Connect to the JetKVM before opening the serial console.");
+            return;
+        }
+        if (_serialWindow != null)
+        {
+            if (_serialWindow.WindowState == WindowState.Minimized) _serialWindow.WindowState = WindowState.Normal;
+            _serialWindow.Activate();
+            return;
+        }
+        try
+        {
+            var active = await _session.GetActiveExtensionAsync();
+            var missing = AccessoryExtension.MissingMessage(AccessoryExtension.Serial, active);
+            if (!string.IsNullOrEmpty(missing))
+            {
+                var prompt = missing + " Turn on Serial Console now?";
+                if (!string.IsNullOrEmpty(active))
+                    prompt += $" This turns off {AccessoryExtension.Describe(active)}.";
+                if (System.Windows.MessageBox.Show(this, prompt, "Serial console", System.Windows.MessageBoxButton.YesNo, MessageBoxImage.Information) != System.Windows.MessageBoxResult.Yes)
+                    return;
+                await _session.SetActiveExtensionAsync(AccessoryExtension.Serial);
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowToast(ex.Message);
+            return;
+        }
+        _serialWindow = new SerialConsoleWindow(_session, Device.DisplayName) { Owner = this };
+        _serialWindow.Closed += (_, _) =>
+        {
+            _serialWindow = null;
+            if (IsActive) VideoImage.Focus();
+        };
+        _serialWindow.Show();
     }
 
     private void OnVirtualMediaClick(object sender, RoutedEventArgs e)

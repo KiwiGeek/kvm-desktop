@@ -37,6 +37,7 @@ internal sealed class NativeJetKvmSession : IDisposable
     private RTCDataChannel? _hidOrdered;
     private RTCDataChannel? _rpcChannel;
     private GuestTerminalLink? _guestTerminal;
+    private SerialConsoleLink? _serialConsole;
     private JetRpc? _rpc;
     private CookieContainer? _authCookies;
     private CancellationTokenSource? _cts;
@@ -72,6 +73,8 @@ internal sealed class NativeJetKvmSession : IDisposable
     public event Action? OsServicesChanged;
     public event Action<byte[]>? GuestTerminalOutput;
     public event Action<string>? GuestTerminalClosed;
+    public event Action<byte[]>? SerialConsoleOutput;
+    public event Action<string>? SerialConsoleClosed;
     public event Action? KeyboardLedChanged;
     public event Action? MouseModeChanged;
     public string CodecLabel { get; private set; } = "";
@@ -1439,6 +1442,7 @@ internal sealed class NativeJetKvmSession : IDisposable
         _macroDone?.TrySetCanceled();
         _macroDone = null;
         CloseGuestTerminal();
+        CloseSerialConsole();
         try { _rpc?.Dispose(); } catch { /* ignore */ }
         _rpc = null;
         _rpcChannel = null;
@@ -1556,6 +1560,132 @@ internal sealed class NativeJetKvmSession : IDisposable
     {
         var link = _guestTerminal;
         _guestTerminal = null;
+        link?.Dispose();
+    }
+
+    public async Task<string> GetActiveExtensionAsync(CancellationToken ct = default)
+    {
+        var result = await CallDeviceAsync("getActiveExtension", ct: ct).ConfigureAwait(false);
+        return DeviceSettingsJson.StringResult(result);
+    }
+
+    public async Task SetActiveExtensionAsync(string extensionId, CancellationToken ct = default)
+    {
+        await CallDeviceAsync("setActiveExtension", new { extensionId }, ct: ct).ConfigureAwait(false);
+        Log.Info($"Accessory extension set to {AccessoryExtension.Describe(extensionId)}");
+    }
+
+    public Task WakeHostAsync(CancellationToken ct = default) =>
+        CallDeviceAsync("wakeHost", ct: ct);
+
+    public async Task<IReadOnlyList<WakeOnLanDevice>> GetWakeOnLanDevicesAsync(CancellationToken ct = default)
+    {
+        var result = await CallDeviceAsync("getWakeOnLanDevices", ct: ct).ConfigureAwait(false);
+        return PowerControl.ParseWakeDevices(result);
+    }
+
+    public Task SaveWakeOnLanDevicesAsync(IReadOnlyList<WakeOnLanDevice> devices, CancellationToken ct = default)
+    {
+        var payload = devices.Select(device =>
+        {
+            var item = new Dictionary<string, string>
+            {
+                ["name"] = device.Name,
+                ["macAddress"] = device.MacAddress,
+            };
+            if (!string.IsNullOrWhiteSpace(device.BroadcastIp))
+                item["broadcastIP"] = device.BroadcastIp;
+            return item;
+        }).ToList();
+        return CallDeviceAsync("setWakeOnLanDevices", new { @params = new { devices = payload } }, ct: ct);
+    }
+
+    public Task SendWakeOnLanAsync(string macAddress, string? broadcastIp = null, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(broadcastIp))
+            return CallDeviceAsync("sendWOLMagicPacket", new { macAddress }, ct: ct);
+        return CallDeviceAsync("sendWOLMagicPacket", new { macAddress, broadcastIP = broadcastIp }, ct: ct);
+    }
+
+    public async Task<AtxPowerState> GetAtxStateAsync(CancellationToken ct = default)
+    {
+        var result = await CallDeviceAsync("getATXState", ct: ct).ConfigureAwait(false);
+        return PowerControl.ParseAtx(result);
+    }
+
+    public Task SetAtxPowerActionAsync(string action, CancellationToken ct = default) =>
+        CallDeviceAsync("setATXPowerAction", new { action }, timeout: TimeSpan.FromSeconds(12), ct: ct);
+
+    public async Task<DcPowerState> GetDcPowerStateAsync(CancellationToken ct = default)
+    {
+        var result = await CallDeviceAsync("getDCPowerState", ct: ct).ConfigureAwait(false);
+        return PowerControl.ParseDc(result);
+    }
+
+    public Task SetDcPowerStateAsync(bool enabled, CancellationToken ct = default) =>
+        CallDeviceAsync("setDCPowerState", new { enabled }, ct: ct);
+
+    public Task SetDcRestoreStateAsync(int state, CancellationToken ct = default) =>
+        CallDeviceAsync("setDCRestoreState", new { state }, ct: ct);
+
+    public async Task<JsonElement> GetSerialSettingsAsync(CancellationToken ct = default) =>
+        await CallDeviceAsync("getSerialSettings", ct: ct).ConfigureAwait(false);
+
+    public async Task OpenSerialConsoleAsync(CancellationToken ct = default)
+    {
+        if (_pc == null)
+            throw new InvalidOperationException("The session is not connected.");
+        var active = await GetActiveExtensionAsync(ct).ConfigureAwait(false);
+        var missing = AccessoryExtension.MissingMessage(AccessoryExtension.Serial, active);
+        if (!string.IsNullOrEmpty(missing))
+            throw new InvalidOperationException(missing);
+
+        CloseSerialConsole();
+        var link = new SerialConsoleLink();
+        _serialConsole = link;
+        link.Output += data =>
+        {
+            if (!ReferenceEquals(_serialConsole, link)) return;
+            SerialConsoleOutput?.Invoke(data);
+        };
+        link.Closed += reason =>
+        {
+            if (!ReferenceEquals(_serialConsole, link)) return;
+            _serialConsole = null;
+            SerialConsoleClosed?.Invoke(reason);
+        };
+        try
+        {
+            await link.OpenAsync(_pc, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            if (ReferenceEquals(_serialConsole, link)) CloseSerialConsole();
+            throw;
+        }
+        Log.Info("Serial console channel opened");
+    }
+
+    public void SendSerialConsoleText(string text)
+    {
+        var link = _serialConsole;
+        if (link?.IsOpen != true)
+            throw new InvalidOperationException("The serial console is not open.");
+        if (text.Length == 0) return;
+        link.SendText(SerialConsole.Envelope(text));
+    }
+
+    public void ResizeSerialConsole(int rows, int cols)
+    {
+        var link = _serialConsole;
+        if (link?.IsOpen != true) return;
+        link.SendText(SerialConsole.SizeEnvelope(rows, cols));
+    }
+
+    public void CloseSerialConsole()
+    {
+        var link = _serialConsole;
+        _serialConsole = null;
         link?.Dispose();
     }
 
