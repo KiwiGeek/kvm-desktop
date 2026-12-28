@@ -39,12 +39,15 @@ Unofficial: not affiliated with or endorsed by JetKVM. Product names and logos b
     clipboard it falls back to the JetKVM's keyboard-layout-aware "Paste text".
   - Copy: copies the target's clipboard to this PC.
   - Send files: pick files, or drag them onto the remote screen.
-  - Virtual media: mount an image or file on the target as a USB drive.
+  - Virtual media: the native session toolbar can upload an image to the JetKVM and mount
+    it on the target as a USB CD-ROM or disk, or mount an HTTP/HTTPS image URL.
   - The native session toolbar can turn OS Services, clipboard sharing, file receiving,
     video streaming and terminal access on or off on the JetKVM itself.
   - Shared clipboard is text only. To move a picture, send it as a file.
 - **Audio.** The target's HDMI audio plays on this PC; toggle it per device. The native
   session speaker button mutes local playback, and turns JetKVM audio on if it was off.
+- **Hardware video.** The native session prefers a hardware H.265/H.264 decoder and presents
+  GPU frames when Direct3D is available. The status line shows HW or SW.
 
 ## Usage
 

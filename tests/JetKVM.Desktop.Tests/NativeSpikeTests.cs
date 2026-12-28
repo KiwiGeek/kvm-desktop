@@ -32,6 +32,56 @@ public class NativeSpikeTests
     }
 
     [Fact]
+    public void D3dVideoDeviceCanCreateOnThisPc()
+    {
+        using var gpu = D3dVideoDevice.TryCreate();
+        Assert.NotNull(gpu);
+        Assert.NotNull(gpu!.DxgiManager);
+        var nv12 = new byte[64 * 64 * 3 / 2];
+        var ptr = System.Runtime.InteropServices.Marshal.AllocHGlobal(nv12.Length);
+        try
+        {
+            System.Runtime.InteropServices.Marshal.Copy(nv12, 0, ptr, nv12.Length);
+            Assert.True(gpu.BlitCpuNv12(ptr, 64, 64, 64));
+        }
+        finally
+        {
+            System.Runtime.InteropServices.Marshal.FreeHGlobal(ptr);
+        }
+        Assert.NotEqual(0, gpu.SurfacePointer);
+        Assert.Equal(64, gpu.Width);
+        Assert.Equal(64, gpu.Height);
+    }
+
+    [Fact]
+    public void VirtualMediaStateParsesMountedStorage()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"source":"Storage","mode":"CDROM","filename":"debian.iso","size":123456}
+            """);
+        var state = VirtualMediaState.Parse(doc.RootElement);
+        Assert.NotNull(state);
+        Assert.True(state!.IsMounted);
+        Assert.Equal("debian.iso", state.Filename);
+        Assert.Contains("CD-ROM", state.Describe());
+        Assert.Null(VirtualMediaState.Parse(default));
+    }
+
+    [Fact]
+    public void StorageFileListSkipsIncompleteUploads()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"files":[{"filename":"boot.iso","size":10,"createdAt":"2026-12-28T12:00:00Z"},{"filename":"boot.iso.incomplete","size":4}]}
+            """);
+        var files = StorageFileInfo.ParseList(doc.RootElement);
+        Assert.Single(files);
+        Assert.Equal("boot.iso", files[0].Filename);
+        Assert.Equal(VirtualMediaMode.CdRom, VirtualMediaNames.DefaultMode("boot.iso"));
+        Assert.Equal("CDROM", VirtualMediaNames.FirmwareMode(VirtualMediaMode.CdRom));
+        Assert.Equal("Disk", VirtualMediaNames.FirmwareMode(VirtualMediaMode.Disk));
+    }
+
+    [Fact]
     public void MapsPhysicalKeysToHidUsages()
     {
         Assert.Equal("KeyA", HidProtocol.CodeFromKey(System.Windows.Input.Key.A, System.Windows.Input.Key.None));

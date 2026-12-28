@@ -1,0 +1,94 @@
+<ui:FluentWindow x:Class="JetKVM.Desktop.Views.VirtualMediaDialog"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 Title="Virtual media"
+                 Width="680"
+                 Height="640"
+                 MinWidth="560"
+                 MinHeight="520"
+                 WindowStartupLocation="CenterOwner"
+                 ExtendsContentIntoTitleBar="True"
+                 WindowBackdropType="Mica"
+                 ShowInTaskbar="False"
+                 Icon="/Assets/app.ico">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ui:TitleBar Title="Virtual media" ShowMaximize="False" ShowMinimize="False" />
+
+        <DockPanel Grid.Row="1" Margin="24,8,24,16">
+            <StackPanel DockPanel.Dock="Top">
+                <TextBlock Text="Virtual media" FontSize="22" FontWeight="SemiBold" />
+                <TextBlock Margin="0,4,0,12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                           Text="Mount an image on the JetKVM so the target sees it as a USB CD-ROM or disk. Mounting briefly reconnects USB." />
+                <TextBlock x:Name="MountText" Margin="0,0,0,4" TextWrapping="Wrap" FontWeight="SemiBold" />
+                <TextBlock x:Name="SpaceText" Margin="0,0,0,12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+
+            <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ui:TextBox x:Name="UrlBox" PlaceholderText="https://example.com/image.iso" />
+                    <ui:Button Grid.Column="1" Content="Mount URL" Margin="8,0,0,0" MinWidth="96" Click="OnMountUrlClick" />
+                    <ui:Button Grid.Column="2" Content="Mount URL as disk" Margin="8,0,0,0" Click="OnMountUrlDiskClick" />
+                </Grid>
+                <ProgressBar x:Name="UploadBar" Height="6" Margin="0,0,0,6" Visibility="Collapsed" />
+                <TextBlock x:Name="ProgressText" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <TextBlock x:Name="ErrorText" Margin="0,8,0,0" TextWrapping="Wrap"
+                           Foreground="{StaticResource OfflineBrush}" Visibility="Collapsed" />
+            </StackPanel>
+
+            <Border Padding="0" CornerRadius="8" BorderThickness="1"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="12,10">
+                        <ui:Button Content="Upload image…" MinWidth="120" Click="OnUploadClick" />
+                        <ui:Button Content="Unmount" Margin="8,0,0,0" MinWidth="96" Click="OnUnmountClick" />
+                        <ui:Button Content="Refresh" Margin="8,0,0,0" MinWidth="88" Click="OnRefreshClick" />
+                    </StackPanel>
+                    <ListBox x:Name="FileList" BorderThickness="0" Background="Transparent" Padding="8">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="4,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Filename}" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding SizeLabel}" FontSize="12"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <ui:Button Content="CD-ROM" Margin="0,0,6,0" Tag="{Binding Filename}" Click="OnMountCdClick" />
+                                        <ui:Button Content="Disk" Margin="0,0,6,0" Tag="{Binding Filename}" Click="OnMountDiskClick" />
+                                        <ui:Button Content="Delete" Tag="{Binding Filename}" Click="OnDeleteClick" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+        </DockPanel>
+
+        <Border Grid.Row="2" Padding="24,16" Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+            <ui:Button Content="Close" HorizontalAlignment="Right" MinWidth="96" IsDefault="True" IsCancel="True"
+                       Click="OnCloseClick" />
+        </Border>
+    </Grid>
+</ui:FluentWindow>

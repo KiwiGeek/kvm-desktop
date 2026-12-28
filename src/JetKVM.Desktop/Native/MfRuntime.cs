@@ -61,13 +61,20 @@ internal static class MfRuntime
         return list;
     }
 
-    public static IMFTransform? CreateDecoder(VideoCodec codec) => CreateDecoder(codec, out _);
+    public static IMFTransform? CreateDecoder(VideoCodec codec) => CreateDecoder(codec, gpu: null, out _, out _);
 
     public static IMFTransform? CreateDecoder(VideoCodec codec, out IMFActivate? owner)
+        => CreateDecoder(codec, gpu: null, out owner, out _);
+
+    public static IMFTransform? CreateDecoder(VideoCodec codec, D3dVideoDevice? gpu, out IMFActivate? owner, out bool hardware)
     {
         owner = null;
+        hardware = false;
         var subtype = codec == VideoCodec.H265 ? PInvoke.MFVideoFormat_HEVC : PInvoke.MFVideoFormat_H264;
-        foreach (var activate in EnumerateDecoders(subtype, hardware: false).Concat(EnumerateDecoders(subtype, hardware: true)))
+        var candidates = EnumerateDecoders(subtype, hardware: true)
+            .Select(a => (Activate: a, Hardware: true))
+            .Concat(EnumerateDecoders(subtype, hardware: false).Select(a => (Activate: a, Hardware: false)));
+        foreach (var (activate, isHardware) in candidates)
         {
             var keep = false;
             try
@@ -83,10 +90,17 @@ internal static class MfRuntime
                         {
                             UnlockIfAsync(transform);
                             EnableLowLatency(transform);
+                            if (isHardware && gpu?.DxgiManager != null && !BindDxgiManager(transform, gpu.DxgiManager))
+                            {
+                                Marshal.ReleaseComObject(transform);
+                                continue;
+                            }
                             // Keep the activate alive: ShutdownObject tears down the MFT we just created.
                             owner = activate;
                             keep = true;
-                            Log.Info($"Using {codec} decoder");
+                            hardware = isHardware;
+                            var name = FriendlyName(activate);
+                            Log.Info($"Using {codec} {(isHardware ? "hardware" : "software")} decoder{(name == null ? "" : $": {name}")}");
                             return transform;
                         }
                     }
@@ -110,6 +124,69 @@ internal static class MfRuntime
             }
         }
         return null;
+    }
+
+    private static bool BindDxgiManager(IMFTransform transform, IMFDXGIDeviceManager manager)
+    {
+        if (!IsD3D11Aware(transform))
+        {
+            Log.Info("Hardware decoder is not D3D11 aware; trying the next decoder");
+            return false;
+        }
+        try
+        {
+            var punk = Marshal.GetIUnknownForObject(manager);
+            try
+            {
+                transform.ProcessMessage(MFT_MESSAGE_TYPE.MFT_MESSAGE_SET_D3D_MANAGER, (nuint)punk);
+                Log.Info("Hardware decoder bound to the D3D11 device");
+                return true;
+            }
+            finally
+            {
+                Marshal.Release(punk);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Info($"Hardware decoder D3D bind failed: {ex.Message}");
+            return false;
+        }
+    }
+
+    private static bool IsD3D11Aware(IMFTransform transform)
+    {
+        try
+        {
+            transform.GetAttributes(out var attrs);
+            try
+            {
+                attrs.GetUINT32(PInvoke.MF_SA_D3D11_AWARE, out var aware);
+                return aware != 0;
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(attrs);
+            }
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static unsafe string? FriendlyName(IMFActivate activate)
+    {
+        try
+        {
+            activate.GetAllocatedString(PInvoke.MFT_FRIENDLY_NAME_Attribute, out var value, out _);
+            try { return value.ToString(); }
+            finally { PInvoke.CoTaskMemFree(value.Value); }
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     /// <summary>

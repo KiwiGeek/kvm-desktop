@@ -48,6 +48,7 @@ internal sealed class NativeJetKvmSession : IDisposable
     private bool _forceH264;
     private bool _h265Tried;
     private bool _gotFrame;
+    private bool _loggedVirtualMedia;
     private bool _disposed;
     private bool _remoteSet;
     private DateTime _connectedAt;
@@ -446,6 +447,173 @@ internal sealed class NativeJetKvmSession : IDisposable
         return settings;
     }
 
+    public async Task<VirtualMediaState?> GetVirtualMediaStateAsync(CancellationToken ct = default)
+    {
+        var result = await RpcAsync("getVirtualMediaState", new { }, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
+        return VirtualMediaState.Parse(result);
+    }
+
+    public async Task<IReadOnlyList<StorageFileInfo>> ListStorageFilesAsync(CancellationToken ct = default)
+    {
+        var result = await RpcAsync("listStorageFiles", new { }, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
+        return StorageFileInfo.ParseList(result);
+    }
+
+    public async Task<StorageSpaceInfo> GetStorageSpaceAsync(CancellationToken ct = default)
+    {
+        var result = await RpcAsync("getStorageSpace", new { }, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
+        return StorageSpaceInfo.Parse(result);
+    }
+
+    public async Task MountStorageAsync(string filename, VirtualMediaMode mode, CancellationToken ct = default)
+    {
+        await RpcAsync(
+            "mountWithStorage",
+            new { filename = VirtualMediaNames.Sanitize(filename), mode = VirtualMediaNames.FirmwareMode(mode) },
+            TimeSpan.FromSeconds(25),
+            ct).ConfigureAwait(false);
+        Log.Info($"Mounted virtual media {VirtualMediaNames.Sanitize(filename)} as {VirtualMediaNames.FirmwareMode(mode)}");
+    }
+
+    public async Task MountHttpAsync(string url, VirtualMediaMode mode, CancellationToken ct = default)
+    {
+        url = url.Trim();
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var parsed) || parsed.Scheme is not ("http" or "https"))
+            throw new InvalidOperationException("Enter an HTTP or HTTPS image URL.");
+        await RpcAsync(
+            "mountWithHTTP",
+            new { url, mode = VirtualMediaNames.FirmwareMode(mode) },
+            TimeSpan.FromSeconds(25),
+            ct).ConfigureAwait(false);
+        Log.Info($"Mounted virtual media URL as {VirtualMediaNames.FirmwareMode(mode)}");
+    }
+
+    public async Task UnmountImageAsync(CancellationToken ct = default)
+    {
+        await RpcAsync("unmountImage", new { }, TimeSpan.FromSeconds(20), ct).ConfigureAwait(false);
+        Log.Info("Unmounted virtual media");
+    }
+
+    public async Task DeleteStorageFileAsync(string filename, CancellationToken ct = default)
+    {
+        await RpcAsync("deleteStorageFile", new { filename = VirtualMediaNames.Sanitize(filename) }, TimeSpan.FromSeconds(8), ct)
+            .ConfigureAwait(false);
+    }
+
+    public async Task UploadStorageFileAsync(string path, IProgress<string>? progress, CancellationToken ct = default)
+    {
+        var file = new FileInfo(path);
+        if (!file.Exists) throw new InvalidOperationException("That file is no longer on this PC.");
+        var filename = VirtualMediaNames.Sanitize(file.Name);
+        if (_pc == null) throw new InvalidOperationException("The session is not connected.");
+        if (!await _guestOp.WaitAsync(0, ct).ConfigureAwait(false))
+            throw new InvalidOperationException("Another clipboard, file, or virtual media transfer is already running.");
+
+        RTCDataChannel? channel = null;
+        try
+        {
+            progress?.Report($"Preparing {filename}…");
+            var start = StorageUploadStart.Parse(await RpcAsync(
+                "startStorageFileUpload",
+                new { filename, size = file.Length },
+                TimeSpan.FromSeconds(15),
+                ct).ConfigureAwait(false));
+
+            channel = await _pc.createDataChannel(start.DataChannel, null).ConfigureAwait(false);
+            var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (channel.readyState == RTCDataChannelState.open) opened.TrySetResult();
+            channel.onopen += () => opened.TrySetResult();
+            channel.onclose += () => finished.TrySetResult();
+            channel.onmessage += (_, _, data) =>
+            {
+                if (data.Length == 0 || data[0] != (byte)'{') return;
+                try
+                {
+                    using var doc = JsonDocument.Parse(Encoding.UTF8.GetString(data));
+                    var root = doc.RootElement;
+                    var done = root.TryGetProperty("alreadyUploadedBytes", out var uploaded) && uploaded.TryGetInt64(out var n)
+                        ? n
+                        : 0;
+                    var size = root.TryGetProperty("size", out var total) && total.TryGetInt64(out var s) ? s : file.Length;
+                    if (size > 0)
+                        progress?.Report($"Uploading {filename}… {VirtualMediaState.FormatBytes(done)} / {VirtualMediaState.FormatBytes(size)}");
+                    if (done >= size && size > 0) finished.TrySetResult();
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("Virtual media upload progress failed", ex);
+                }
+            };
+
+            using var openCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            openCts.CancelAfter(TimeSpan.FromSeconds(15));
+            await opened.Task.WaitAsync(openCts.Token).ConfigureAwait(false);
+
+            const int chunk = 16 * 1024;
+            const int highWater = 96 * 1024;
+            await using var stream = file.OpenRead();
+            if (start.AlreadyUploadedBytes > 0)
+                stream.Seek(start.AlreadyUploadedBytes, SeekOrigin.Begin);
+            var buffer = new byte[chunk];
+            var sent = start.AlreadyUploadedBytes;
+            progress?.Report($"Uploading {filename}… {VirtualMediaState.FormatBytes(sent)} / {VirtualMediaState.FormatBytes(file.Length)}");
+            while (sent < file.Length)
+            {
+                ct.ThrowIfCancellationRequested();
+                while (channel.bufferedAmount > highWater)
+                {
+                    if (channel.readyState != RTCDataChannelState.open)
+                        throw new InvalidOperationException("The upload channel closed.");
+                    await Task.Delay(10, ct).ConfigureAwait(false);
+                }
+                var want = (int)Math.Min(buffer.Length, file.Length - sent);
+                var read = await stream.ReadAsync(buffer.AsMemory(0, want), ct).ConfigureAwait(false);
+                if (read == 0) break;
+                channel.send(buffer.AsSpan(0, read).ToArray());
+                sent += read;
+            }
+            if (sent < file.Length)
+                throw new InvalidOperationException($"The upload of {filename} ended early.");
+
+            using var finishCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            finishCts.CancelAfter(TimeSpan.FromSeconds(30));
+            try { await finished.Task.WaitAsync(finishCts.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                // The device may finish without a last progress message. Confirm the file landed.
+            }
+
+            for (var i = 0; i < 20; i++)
+            {
+                var files = await ListStorageFilesAsync(ct).ConfigureAwait(false);
+                if (files.Any(f => f.Filename.Equals(filename, StringComparison.OrdinalIgnoreCase)))
+                {
+                    Log.Info($"Uploaded virtual media image {filename} ({file.Length} bytes)");
+                    progress?.Report($"Uploaded {filename}.");
+                    return;
+                }
+                await Task.Delay(150, ct).ConfigureAwait(false);
+            }
+            throw new InvalidOperationException($"The JetKVM did not keep {filename} after the upload.");
+        }
+        finally
+        {
+            if (channel != null)
+            {
+                try { channel.close(); } catch { /* ignore */ }
+            }
+            _guestOp.Release();
+        }
+    }
+
+    private async Task<JsonElement> RpcAsync(string method, object? args, TimeSpan timeout, CancellationToken ct)
+    {
+        if (_rpc?.IsOpen != true)
+            throw new InvalidOperationException("The device RPC channel is not open.");
+        return await _rpc.CallAsync(method, args, timeout, ct).ConfigureAwait(false);
+    }
+
     private async Task RefreshGuestStateAsync()
     {
         try
@@ -471,6 +639,20 @@ internal sealed class NativeJetKvmSession : IDisposable
             catch (Exception ex)
             {
                 Log.Info($"Audio config unavailable: {ex.Message}");
+            }
+            if (!_loggedVirtualMedia)
+            {
+                try
+                {
+                    var media = await GetVirtualMediaStateAsync(ct).ConfigureAwait(false);
+                    var files = await ListStorageFilesAsync(ct).ConfigureAwait(false);
+                    Log.Info($"Virtual media {(media?.Describe() ?? "Nothing is mounted.")} images={files.Count}");
+                    _loggedVirtualMedia = true;
+                }
+                catch (Exception ex)
+                {
+                    Log.Info($"Virtual media unavailable: {ex.Message}");
+                }
             }
         }
         catch (Exception ex)
@@ -723,6 +905,7 @@ internal sealed class NativeJetKvmSession : IDisposable
         var pc = new RTCPeerConnection(null);
         _pc = pc;
         _gotFrame = false;
+        _loggedVirtualMedia = false;
         _encodedFrames = 0;
         _decodeMisses = 0;
         _audioFrames = 0;
@@ -951,10 +1134,11 @@ internal sealed class NativeJetKvmSession : IDisposable
         if (!produced) return;
         var picture = _decoder.ConvertLatest();
         if (picture == null) return;
-        if (!_gotFrame) Log.Info($"First decoded frame {codec} {picture.Width}x{picture.Height}");
+        var accel = _decoder.Hardware ? "HW" : "SW";
+        if (!_gotFrame) Log.Info($"First decoded frame {codec} {accel} {(picture.Gpu ? "GPU" : "CPU")} {picture.Width}x{picture.Height}");
         _gotFrame = true;
         _frames++;
-        var label = $"{CodecLabel} · {picture.Width}×{picture.Height}";
+        var label = $"{CodecLabel} {accel} · {picture.Width}×{picture.Height}";
         var handlers = FrameReady;
         if (handlers == null)
         {

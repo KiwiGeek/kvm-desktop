@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using JetKVM.Desktop.Core;
 using Windows.Win32;
+using Windows.Win32.Graphics.Direct3D11;
 using Windows.Win32.Media.MediaFoundation;
 
 namespace JetKVM.Desktop.Native;
@@ -10,13 +11,15 @@ internal sealed class DecodedPicture : IDisposable
 {
     public required int Width { get; init; }
     public required int Height { get; init; }
-    public required byte[] Bgra { get; init; }
+    public byte[]? Bgra { get; init; }
+    public bool Gpu { get; init; }
+    public nint Surface { get; init; }
     public int ByteCount => Width * Height * 4;
     private int _disposed;
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0)
+        if (Interlocked.Exchange(ref _disposed, 1) == 0 && Bgra != null)
             BgraBufferPool.Return(Bgra);
     }
 }
@@ -61,6 +64,9 @@ internal sealed class MfVideoDecoder : IDisposable
     private byte[]? _nv12;
     private int _nv12Bytes;
     private bool _hasNv12;
+    private bool _hasGpu;
+    private bool _hardware;
+    private D3dVideoDevice? _gpu;
     private IMFSample? _outputSample;
     private IMFMediaBuffer? _outputBuffer;
     private uint _outputBufferSize;
@@ -71,6 +77,8 @@ internal sealed class MfVideoDecoder : IDisposable
 
     public VideoCodec Codec => _codec;
     public bool OutputReady => _typesSet;
+    public bool Hardware => _hardware;
+    public bool GpuPresent => _gpu is { Ready: true };
 
     public static bool CanCreate(VideoCodec codec)
     {
@@ -89,10 +97,12 @@ internal sealed class MfVideoDecoder : IDisposable
             if (_transform != null && _codec == codec) return true;
             DisposeTransform();
             _codec = codec;
-            _transform = MfRuntime.CreateDecoder(codec, out _activate);
+            _gpu = D3dVideoDevice.TryCreate();
+            _transform = MfRuntime.CreateDecoder(codec, _gpu, out _activate, out _hardware);
             if (_transform == null)
             {
                 Log.Error($"No Media Foundation decoder for {codec}");
+                DisposeGpu();
                 return false;
             }
             if (!SetInputType(codec))
@@ -108,6 +118,7 @@ internal sealed class MfVideoDecoder : IDisposable
             else _streaming = false;
             _decodeErrors = 0;
             _hasNv12 = false;
+            _hasGpu = false;
             _loggedStreamInfo = false;
             return true;
         }
@@ -157,7 +168,39 @@ internal sealed class MfVideoDecoder : IDisposable
     {
         lock (_gate)
         {
-            if (!_hasNv12 || _nv12 == null || _width <= 0 || _height <= 0) return null;
+            if (_width <= 0 || _height <= 0) return null;
+            if (_hasGpu && _gpu is { SurfacePointer: not 0 })
+            {
+                _hasGpu = false;
+                return new DecodedPicture
+                {
+                    Width = _width,
+                    Height = _height,
+                    Gpu = true,
+                    Surface = _gpu.SurfacePointer,
+                };
+            }
+            if (!_hasNv12 || _nv12 == null) return null;
+            if (_gpu != null)
+            {
+                unsafe
+                {
+                    fixed (byte* src = _nv12)
+                    {
+                        if (_gpu.BlitCpuNv12((nint)src, _width, _height, _width))
+                        {
+                            _hasNv12 = false;
+                            return new DecodedPicture
+                            {
+                                Width = _width,
+                                Height = _height,
+                                Gpu = true,
+                                Surface = _gpu.SurfacePointer,
+                            };
+                        }
+                    }
+                }
+            }
             var bytes = _width * _height * 4;
             var bgra = BgraBufferPool.Rent(bytes);
             unsafe
@@ -191,19 +234,17 @@ internal sealed class MfVideoDecoder : IDisposable
                         _loggedStreamInfo = true;
                     }
                     IMFSample? outputSample = null;
-                    IMFMediaBuffer? outputBuffer = null;
                     var provides = (info.dwFlags & MfRuntime.OutputProvidesSamples) != 0;
                     if (!provides)
                     {
                         var size = info.cbSize != 0 ? info.cbSize : (uint)Math.Max(1, _width * _height * 2);
                         EnsureOutputSample(size);
                         outputSample = _outputSample;
-                        outputBuffer = _outputBuffer;
                     }
 
                     var buffers = new MFT_OUTPUT_DATA_BUFFER[1];
                     buffers[0].dwStreamID = 0;
-                    buffers[0].pSample = outputSample!;
+                    if (outputSample != null) buffers[0].pSample = outputSample;
                     try
                     {
                         _transform.ProcessOutput(0, 1, buffers, out _);
@@ -227,7 +268,7 @@ internal sealed class MfVideoDecoder : IDisposable
                         return produced;
                     }
 
-                    produced |= CopyNv12(sample);
+                    produced |= PresentSample(sample);
                     ReleaseProvidedSample(buffers[0], provides);
                 }
             }
@@ -235,6 +276,41 @@ internal sealed class MfVideoDecoder : IDisposable
             {
                 return produced;
             }
+        }
+    }
+
+    private bool PresentSample(IMFSample sample)
+    {
+        if (_gpu != null && TryBlitDxgi(sample))
+            return true;
+        return CopyNv12(sample);
+    }
+
+    private bool TryBlitDxgi(IMFSample sample)
+    {
+        IMFMediaBuffer? buffer = null;
+        ID3D11Texture2D? texture = null;
+        try
+        {
+            sample.GetBufferByIndex(0, out buffer);
+            if (buffer is not IMFDXGIBuffer dxgi) return false;
+            dxgi.GetResource(out texture);
+            dxgi.GetSubresourceIndex(out var subresource);
+            if (_width <= 0 || _height <= 0) RefreshOutputSize();
+            if (_width <= 0 || _height <= 0 || texture == null) return false;
+            if (!_gpu!.BlitNv12Texture(texture, subresource, _width, _height)) return false;
+            _hasGpu = true;
+            _hasNv12 = false;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            if (texture != null) Marshal.ReleaseComObject(texture);
+            if (buffer != null) Marshal.ReleaseComObject(buffer);
         }
     }
 
@@ -273,6 +349,7 @@ internal sealed class MfVideoDecoder : IDisposable
                     }
                     _nv12Bytes = tight;
                     _hasNv12 = true;
+                    _hasGpu = false;
                     return true;
                 }
                 finally
@@ -556,6 +633,15 @@ internal sealed class MfVideoDecoder : IDisposable
             try { Marshal.ReleaseComObject(_activate); } catch { /* ignore */ }
             _activate = null;
         }
+        DisposeGpu();
+        _hardware = false;
+        _hasGpu = false;
+    }
+
+    private void DisposeGpu()
+    {
+        _gpu?.Dispose();
+        _gpu = null;
     }
 
     public void Dispose()

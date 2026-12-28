@@ -29,6 +29,8 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
 
     private NativeJetKvmSession? _session;
     private WriteableBitmap? _bitmap;
+    private D3DImage? _d3dImage;
+    private nint _gpuSurface;
     private nint _hwnd;
     private int _videoWidth;
     private int _videoHeight;
@@ -168,6 +170,9 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         _session?.Dispose();
         _session = null;
         Interlocked.Exchange(ref _pendingPicture, null)?.Dispose();
+        VideoImage.Source = null;
+        _d3dImage = null;
+        _gpuSurface = 0;
     }
 
     private DisplayInfo? FindDisplay(out string? missing)
@@ -216,7 +221,7 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
             ShowError(status.Title, status.Message);
             return;
         }
-        if (_bitmap == null)
+        if (!_inputReady)
             ShowBusy(status.Title, status.Message);
         else
             SetStatus("OnlineBrush", status.Message);
@@ -253,10 +258,59 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
     private void ShowFrame(DecodedPicture picture, string label)
     {
         if (_closed) return;
-        if (_bitmap == null || _videoWidth != picture.Width || _videoHeight != picture.Height)
+        if (picture.Gpu)
+        {
+            if (!ShowGpuFrame(picture)) return;
+        }
+        else
+        {
+            ShowCpuFrame(picture);
+        }
+        var first = !_inputReady;
+        StatusPanel.Visibility = Visibility.Collapsed;
+        _inputReady = true;
+        _videoLabel = label;
+        var shown = ServiceLabel(label);
+        if (StatusText.Text != shown) SetStatus("OnlineBrush", shown);
+        if (first && IsActive) VideoImage.Focus();
+        if (first) MaybeShowMacAudioHint();
+    }
+
+    private bool ShowGpuFrame(DecodedPicture picture)
+    {
+        if (picture.Surface == 0) return false;
+        if (_d3dImage == null || _videoWidth != picture.Width || _videoHeight != picture.Height || _gpuSurface != picture.Surface)
         {
             _videoWidth = picture.Width;
             _videoHeight = picture.Height;
+            _gpuSurface = picture.Surface;
+            _bitmap = null;
+            _d3dImage ??= new D3DImage();
+            VideoImage.Source = _d3dImage;
+        }
+        _d3dImage.Lock();
+        try
+        {
+            if (!_d3dImage.IsFrontBufferAvailable) return _inputReady;
+            _d3dImage.SetBackBuffer(D3DResourceType.IDirect3DSurface9, picture.Surface, enableSoftwareFallback: true);
+            _d3dImage.AddDirtyRect(new Int32Rect(0, 0, picture.Width, picture.Height));
+        }
+        finally
+        {
+            _d3dImage.Unlock();
+        }
+        return true;
+    }
+
+    private void ShowCpuFrame(DecodedPicture picture)
+    {
+        if (picture.Bgra == null) return;
+        if (_bitmap == null || _videoWidth != picture.Width || _videoHeight != picture.Height || VideoImage.Source != _bitmap)
+        {
+            _videoWidth = picture.Width;
+            _videoHeight = picture.Height;
+            _gpuSurface = 0;
+            _d3dImage = null;
             _bitmap = new WriteableBitmap(picture.Width, picture.Height, 96, 96, PixelFormats.Bgra32, null);
             VideoImage.Source = _bitmap;
         }
@@ -284,14 +338,6 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         {
             _bitmap.Unlock();
         }
-        var first = !_inputReady;
-        StatusPanel.Visibility = Visibility.Collapsed;
-        _inputReady = true;
-        _videoLabel = label;
-        var shown = ServiceLabel(label);
-        if (StatusText.Text != shown) SetStatus("OnlineBrush", shown);
-        if (first && IsActive) VideoImage.Focus();
-        if (first) MaybeShowMacAudioHint();
     }
 
     private void MaybeShowMacAudioHint()
@@ -432,6 +478,18 @@ public partial class NativeSessionWindow : Window, IKeyboardSink
         var dialog = new OsServicesDialog(_session) { Owner = this };
         dialog.ShowDialog();
         RefreshServiceStatus();
+        if (IsActive) VideoImage.Focus();
+    }
+
+    private void OnVirtualMediaClick(object sender, RoutedEventArgs e)
+    {
+        if (!_inputReady || _session == null)
+        {
+            ShowToast("Connect to the JetKVM before using virtual media.");
+            return;
+        }
+        var dialog = new VirtualMediaDialog(_session) { Owner = this };
+        dialog.ShowDialog();
         if (IsActive) VideoImage.Focus();
     }
 
