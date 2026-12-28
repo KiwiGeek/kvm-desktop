@@ -82,7 +82,7 @@
                             <TextBlock Text="Terminal access" FontWeight="SemiBold" />
                             <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" FontSize="12"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                       Text="Allows a shell on the signed-in target user. The native window does not open that shell yet." />
+                                       Text="Allows a shell on the signed-in target user. Open it from the terminal button in the session toolbar." />
                         </StackPanel>
                         <ui:ToggleSwitch x:Name="TerminalToggle" HorizontalAlignment="Right" VerticalAlignment="Center"
                                          Checked="OnSettingToggled" Unchecked="OnSettingToggled" />
