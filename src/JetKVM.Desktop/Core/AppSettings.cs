@@ -15,6 +15,9 @@ public sealed class AppSettings
     /// <summary>How strongly the background art shows, 0.05–0.6.</summary>
     public double BackgroundArtStrength { get; set; } = DefaultBackgroundArtStrength;
 
+    /// <summary>OS Services terminal display: color, amber, or green.</summary>
+    public string TerminalPhosphor { get; set; } = "color";
+
     public const double DefaultBackgroundArtStrength = 0.22;
 
     public static string FilePath => Path.Combine(AppPaths.DataDirectory, "settings.json");

@@ -33,17 +33,16 @@ public static class SessionLauncher
     public static void Open(Device device, bool fullscreen, string? display = null)
     {
         // Re-use an open session to the same device instead of fighting over the single WebRTC slot.
-        var existing = Application.Current.Windows.OfType<SessionWindow>().FirstOrDefault(w => w.Device.Id == device.Id);
-        if (existing != null)
+        var existingNative = Application.Current.Windows.OfType<NativeSessionWindow>().FirstOrDefault(w => w.Device.Id == device.Id);
+        if (existingNative != null)
         {
-            if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
-            existing.Activate();
-            if (display != null) existing.UseDisplay(display, moveNow: fullscreen || existing.IsFullscreen);
-            if (fullscreen && !existing.IsFullscreen) existing.SetFullscreen(true);
+            if (display != null) existingNative.UseDisplay(display, moveNow: true);
+            if (existingNative.WindowState == WindowState.Minimized) existingNative.WindowState = WindowState.Normal;
+            existingNative.Activate();
             return;
         }
-        var w = new SessionWindow(device, fullscreen, display);
-        App.Track(w);
-        w.Show();
+        var native = new NativeSessionWindow(device, fullscreen, display);
+        App.Track(native);
+        native.Show();
     }
 }

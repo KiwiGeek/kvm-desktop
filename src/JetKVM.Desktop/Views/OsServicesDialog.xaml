@@ -1,0 +1,103 @@
+<ui:FluentWindow x:Class="JetKVM.Desktop.Views.OsServicesDialog"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 Title="OS Services"
+                 Width="520"
+                 SizeToContent="Height"
+                 ResizeMode="NoResize"
+                 WindowStartupLocation="CenterOwner"
+                 ExtendsContentIntoTitleBar="True"
+                 WindowBackdropType="Mica"
+                 ShowInTaskbar="False"
+                 Icon="/Assets/app.ico">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ui:TitleBar Title="OS Services" ShowMaximize="False" ShowMinimize="False" />
+
+        <StackPanel Grid.Row="1" Margin="24,8,24,20">
+            <TextBlock Text="OS Services" FontSize="22" FontWeight="SemiBold" />
+            <TextBlock x:Name="StatusText" Margin="0,4,0,16" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                       Text="These switches live on the JetKVM. The target still needs the OS Services app installed and running." />
+
+            <Border Padding="16" CornerRadius="8" BorderThickness="1"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                <StackPanel>
+                    <Grid>
+                        <StackPanel Margin="0,0,70,0">
+                            <TextBlock Text="Enable OS Services" FontWeight="SemiBold" />
+                            <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="Turns on the USB link the target app uses. The JetKVM reconnects USB when this changes." />
+                        </StackPanel>
+                        <ui:ToggleSwitch x:Name="EnabledToggle" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                         Checked="OnSettingToggled" Unchecked="OnSettingToggled" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <Border x:Name="FeaturesCard" Margin="0,12,0,0" Padding="16" CornerRadius="8" BorderThickness="1"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                <StackPanel>
+                    <Grid>
+                        <StackPanel Margin="0,0,70,0">
+                            <TextBlock Text="Clipboard sharing" FontWeight="SemiBold" />
+                            <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="Lets this PC copy and paste with the target clipboard." />
+                        </StackPanel>
+                        <ui:ToggleSwitch x:Name="ClipboardToggle" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                         Checked="OnSettingToggled" Unchecked="OnSettingToggled" />
+                    </Grid>
+                    <Grid Margin="0,14,0,0">
+                        <StackPanel Margin="0,0,70,0">
+                            <TextBlock Text="Receive files" FontWeight="SemiBold" />
+                            <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="Lets this PC drop files into the target's Downloads folder." />
+                        </StackPanel>
+                        <ui:ToggleSwitch x:Name="FilesToggle" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                         Checked="OnSettingToggled" Unchecked="OnSettingToggled" />
+                    </Grid>
+                    <Grid Margin="0,14,0,0">
+                        <StackPanel Margin="0,0,70,0">
+                            <TextBlock Text="Video streaming" FontWeight="SemiBold" />
+                            <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="Uses the target app's capture when it can. Off keeps the JetKVM HDMI picture." />
+                        </StackPanel>
+                        <ui:ToggleSwitch x:Name="VideoToggle" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                         Checked="OnSettingToggled" Unchecked="OnSettingToggled" />
+                    </Grid>
+                    <Grid Margin="0,14,0,0">
+                        <StackPanel Margin="0,0,70,0">
+                            <TextBlock Text="Terminal access" FontWeight="SemiBold" />
+                            <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="Allows a shell on the signed-in target user. Open it from the terminal button in the session toolbar." />
+                        </StackPanel>
+                        <ui:ToggleSwitch x:Name="TerminalToggle" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                         Checked="OnSettingToggled" Unchecked="OnSettingToggled" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <TextBlock x:Name="ErrorText" Margin="0,12,0,0" TextWrapping="Wrap"
+                       Foreground="{StaticResource OfflineBrush}" Visibility="Collapsed" />
+        </StackPanel>
+
+        <Border Grid.Row="2" Padding="24,16" Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+            <ui:Button Content="Close" HorizontalAlignment="Right" MinWidth="96" IsDefault="True" IsCancel="True"
+                       Click="OnCloseClick" />
+        </Border>
+    </Grid>
+</ui:FluentWindow>
