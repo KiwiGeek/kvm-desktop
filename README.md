@@ -35,6 +35,10 @@ Unofficial: not affiliated with or endorsed by JetKVM. Product names and logos b
 - **Mouse.** Absolute positioning by default, so the cursor moves freely in and out of the remote
   screen. Optional capture confines the cursor to the remote picture. You can also hide this PC's
   pointer over the remote picture, leaving only the target's own cursor (per device, or toolbar).
+  Relative mouse is available from the session toolbar for BIOS screens, games, and targets that
+  ignore absolute reports. Capture still works in relative mode. The windowed toolbar and title
+  bar stay reachable, full screen still opens the top-edge controls, and Ctrl+Alt+Home releases
+  the mouse.
 - **Clipboard and files.** These use the JetKVM's **OS Services** agent on the target:
   - Paste: sends your clipboard to the target's clipboard and presses paste. Without a shared
     clipboard it falls back to the JetKVM's keyboard-layout-aware "Paste text".

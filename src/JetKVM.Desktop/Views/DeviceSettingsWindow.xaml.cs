@@ -340,10 +340,49 @@ public partial class DeviceSettingsWindow : FluentWindow
                 StatusText.Text = on ? "USB emulation is on." : "USB emulation is off.";
             });
 
+        var usbMice = await _session.TryCallDeviceAsync("getUsbDevices", ct: _cts.Token);
+        if (UsbMouseDevices.TryParse(usbMice, out var mice))
+        {
+            AddToggle("Absolute mouse", mice.Absolute, async on =>
+            {
+                if (!Confirm("Changing USB mice reconnects the JetKVM to the target. Continue?")) 
+                {
+                    await ShowSectionAsync("Hardware", force: true);
+                    return;
+                }
+                var latest = await _session.CallDeviceAsync("getUsbDevices", ct: _cts.Token);
+                if (!UsbMouseDevices.TryParse(latest, out var current)) return;
+                await _session.CallDeviceAsync("setUsbDevices", new Dictionary<string, object?>
+                {
+                    ["devices"] = JsonSerializer.SerializeToElement(current.WithMice(on, current.Relative)),
+                }, TimeSpan.FromSeconds(15), _cts.Token);
+                StatusText.Text = on ? "Absolute mouse is on." : "Absolute mouse is off.";
+            });
+            AddToggle("Relative mouse", mice.Relative, async on =>
+            {
+                if (!Confirm("Changing USB mice reconnects the JetKVM to the target. Continue?"))
+                {
+                    await ShowSectionAsync("Hardware", force: true);
+                    return;
+                }
+                var latest = await _session.CallDeviceAsync("getUsbDevices", ct: _cts.Token);
+                if (!UsbMouseDevices.TryParse(latest, out var current)) return;
+                await _session.CallDeviceAsync("setUsbDevices", new Dictionary<string, object?>
+                {
+                    ["devices"] = JsonSerializer.SerializeToElement(current.WithMice(current.Absolute, on)),
+                }, TimeSpan.FromSeconds(15), _cts.Token);
+                StatusText.Text = on ? "Relative mouse is on." : "Relative mouse is off.";
+            });
+        }
+
         var pointer = await _session.TryCallDeviceAsync("getUsbPointerType", ct: _cts.Token);
         if (pointer.ValueKind != JsonValueKind.Undefined)
         {
-            var box = AddChoice("USB pointer", DeviceSettingsJson.StringResult(pointer), "absolute", "relative");
+            var current = DeviceSettingsJson.StringResult(pointer);
+            var choices = current is "mouse" or "pen" or "touch"
+                ? new[] { "mouse", "pen", "touch" }
+                : ["absolute", "relative"];
+            var box = AddChoice("USB pointer", current, choices);
             box.SelectionChanged += async (_, _) =>
             {
                 if (_loading || box.SelectedItem is not ChoiceItem item) return;

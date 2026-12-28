@@ -74,6 +74,7 @@ internal sealed class NativeJetKvmSession : IDisposable
     public event Action<byte[]>? GuestTerminalOutput;
     public event Action<string>? GuestTerminalClosed;
     public event Action? KeyboardLedChanged;
+    public event Action? MouseModeChanged;
     public string CodecLabel { get; private set; } = "";
     public bool GuestClipboardRead { get; private set; }
     public bool GuestClipboardWrite { get; private set; }
@@ -87,6 +88,8 @@ internal sealed class NativeJetKvmSession : IDisposable
     public bool LastCopyTruncated => _lastCopyTruncated;
     public bool? DeviceAudioEnabled { get; private set; }
     public KeyboardLedState? KeyboardLeds { get; private set; }
+    public bool RelativeMouse { get; private set; }
+    public UsbMouseDevices? UsbMice { get; private set; }
     public Uri DeviceBaseUri => _device.BaseUri;
     public string AudioCodec => _audio.Codec;
 
@@ -201,7 +204,18 @@ internal sealed class NativeJetKvmSession : IDisposable
         SendHid(HidProtocol.Wheel(y, x), reliable: true);
     }
 
-    public void ReleaseButtons() => SendPointer(_lastX, _lastY, 0);
+    public void SendRelativeMouse(int dx, int dy, byte buttons)
+    {
+        _buttons = buttons;
+        foreach (var step in HidProtocol.RelativeSteps(dx, dy))
+            SendHid(HidProtocol.Mouse(step.Dx, step.Dy, buttons), reliable: true);
+    }
+
+    public void ReleaseButtons()
+    {
+        if (RelativeMouse) SendRelativeMouse(0, 0, 0);
+        else SendPointer(_lastX, _lastY, 0);
+    }
 
     public async Task<string> PasteAsync(string text, CancellationToken ct = default)
     {
@@ -692,6 +706,14 @@ internal sealed class NativeJetKvmSession : IDisposable
             ApplyVideoState(state);
             try
             {
+                await RefreshMouseDevicesAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Log.Info($"USB mouse devices unavailable: {ex.Message}");
+            }
+            try
+            {
                 await RefreshKeyboardLedsAsync(ct).ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -758,6 +780,95 @@ internal sealed class NativeJetKvmSession : IDisposable
         {
             Log.Info($"Keyboard LED state unavailable: {ex.Message}");
         }
+    }
+
+    public async Task RefreshMouseDevicesAsync(CancellationToken ct = default)
+    {
+        if (_rpc?.IsOpen != true) return;
+        try
+        {
+            var result = await _rpc.CallAsync("getUsbDevices", new { }, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
+            if (!UsbMouseDevices.TryParse(result, out var mice)) return;
+            UsbMice = mice;
+            if (mice.RelativeOnly && !RelativeMouse)
+                SetRelativeMouse(true);
+            else if (!mice.Relative && RelativeMouse && mice.Absolute)
+                SetRelativeMouse(false);
+            else
+                MouseModeChanged?.Invoke();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException)
+        {
+            Log.Info($"USB mouse devices unavailable: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Switch the session between absolute and relative reports. Absolute stays the default
+    /// when both USB mice are present. Enabling a missing mouse rebinds USB on the target.
+    /// </summary>
+    public async Task EnsureMouseModeAsync(bool relative, CancellationToken ct = default)
+    {
+        await RefreshMouseDevicesAsync(ct).ConfigureAwait(false);
+        var mice = UsbMice;
+        if (mice != null)
+        {
+            var needAbsolute = !relative && !mice.Absolute;
+            var needRelative = relative && !mice.Relative;
+            if (needAbsolute || needRelative)
+            {
+                var updated = mice.WithMice(absolute: mice.Absolute || needAbsolute, relative: mice.Relative || needRelative);
+                try
+                {
+                    await SetUsbMiceAsync(updated, ct).ConfigureAwait(false);
+                }
+                catch (InvalidOperationException ex) when (
+                    ex.Message.Contains("only one mouse", StringComparison.OrdinalIgnoreCase)
+                    || ex.Message.Contains("cannot operate this combination", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Some firmware builds keep only one mouse, or cannot fit both mice
+                    // with the rest of the USB devices.
+                    updated = mice.WithMice(absolute: !relative, relative: relative);
+                    await SetUsbMiceAsync(updated, ct).ConfigureAwait(false);
+                }
+                await Task.Delay(1500, ct).ConfigureAwait(false);
+                await RefreshMouseDevicesAsync(ct).ConfigureAwait(false);
+            }
+            if (relative && UsbMice is { Relative: false })
+                throw new InvalidOperationException("The JetKVM relative mouse is still off.");
+            if (!relative && UsbMice is { Absolute: false })
+                throw new InvalidOperationException("The JetKVM absolute mouse is still off.");
+        }
+        else
+        {
+            var pointer = await TryCallDeviceAsync("getUsbPointerType", ct: ct).ConfigureAwait(false);
+            var current = DeviceSettingsJson.StringResult(pointer);
+            if (current is "absolute" or "relative")
+            {
+                var want = relative ? "relative" : "absolute";
+                if (!string.Equals(current, want, StringComparison.OrdinalIgnoreCase))
+                    await CallDeviceAsync("setUsbPointerType", new { type = want }, ct: ct).ConfigureAwait(false);
+            }
+        }
+        SetRelativeMouse(relative);
+    }
+
+    private Task SetUsbMiceAsync(System.Text.Json.Nodes.JsonObject devices, CancellationToken ct) =>
+        CallDeviceAsync("setUsbDevices", new Dictionary<string, object?>
+        {
+            ["devices"] = JsonSerializer.SerializeToElement(devices),
+        }, TimeSpan.FromSeconds(15), ct);
+
+    private void SetRelativeMouse(bool relative)
+    {
+        if (RelativeMouse == relative)
+        {
+            MouseModeChanged?.Invoke();
+            return;
+        }
+        RelativeMouse = relative;
+        Log.Info(relative ? "Mouse mode relative" : "Mouse mode absolute");
+        MouseModeChanged?.Invoke();
     }
 
     private void ApplyKeyboardLeds(KeyboardLedState leds)
@@ -1323,6 +1434,8 @@ internal sealed class NativeJetKvmSession : IDisposable
         OsServicesSettings = null;
         DeviceAudioEnabled = null;
         KeyboardLeds = null;
+        RelativeMouse = false;
+        UsbMice = null;
         _audio.Reset();
         _macroDone?.TrySetCanceled();
         _macroDone = null;

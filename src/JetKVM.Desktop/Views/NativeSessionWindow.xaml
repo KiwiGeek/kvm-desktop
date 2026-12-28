@@ -100,6 +100,10 @@
                                   ToolTip="Keep the mouse inside the remote screen (Ctrl+Alt+M; Ctrl+Alt+Home releases)">
                         <ui:SymbolIcon Symbol="CursorClick24" />
                     </ToggleButton>
+                    <ToggleButton x:Name="RelativeMouseToggle" Style="{StaticResource ToolToggle}" Click="OnRelativeMouseToggleClick"
+                                  ToolTip="Relative mouse for BIOS, games, and targets that ignore absolute positioning. Absolute stays the default.">
+                        <ui:SymbolIcon Symbol="ArrowMove24" />
+                    </ToggleButton>
                     <ToggleButton x:Name="CursorToggle" Style="{StaticResource ToolToggle}" Click="OnCursorToggleClick"
                                   ToolTip="Hide this PC's mouse pointer over the remote screen">
                         <ui:SymbolIcon Symbol="CursorHoverOff24" />
@@ -166,6 +170,10 @@
                     </ToggleButton>
                     <ToggleButton x:Name="BarMouseToggle" Style="{StaticResource ToolToggle}" Click="OnMouseToggleClick" ToolTip="Keep the mouse inside the remote screen">
                         <ui:SymbolIcon Symbol="CursorClick24" />
+                    </ToggleButton>
+                    <ToggleButton x:Name="BarRelativeMouseToggle" Style="{StaticResource ToolToggle}" Click="OnRelativeMouseToggleClick"
+                                  ToolTip="Relative mouse for BIOS, games, and targets that ignore absolute positioning">
+                        <ui:SymbolIcon Symbol="ArrowMove24" />
                     </ToggleButton>
                     <ToggleButton x:Name="BarCursorToggle" Style="{StaticResource ToolToggle}" Click="OnCursorToggleClick" ToolTip="Hide this PC's mouse pointer over the remote screen">
                         <ui:SymbolIcon Symbol="CursorHoverOff24" />
